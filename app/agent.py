@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from app.metrics import MetricUnavailable, UNITS, evidence_id
 from app.model_client import ModelFailure
 from app.schemas import Answer, AnswerDraft, Claim, MetricResult
-from app.scope import ScopeRejected, resolve, supported_report, validate_request
+from app.scope import ScopeRejected, occupancy_projection, resolve, supported_report, validate_request
 from app.tool_contracts import TOOL_TYPES, tool_definitions
 
 MAX_MODEL_CALLS = 3
@@ -27,6 +27,8 @@ CLARIFICATIONS = {
     "window_mismatch": "Specify the renewal window in days or weeks.",
     "unsupported_combination": "Request point-in-time metrics for one scope, or renewals for one future window.",
     "unsupported_report": "Ask for the standard occupancy, delinquency, renewal or make-ready figures for one scope.",
+    "unsupported_occupancy_denominator": "Occupancy uses occupied rentable units divided by rentable units. Ask for that denominator.",
+    "unsupported_occupancy_projection": "Ask for occupied units, rentable units, or the occupancy percentage based on rentable units.",
     "incomplete_request": "Some requested metrics could not be verified. Try asking for one metric at a time.",
 }
 SYSTEM = """You answer factual synthetic property operations questions. Use only the
@@ -56,6 +58,10 @@ class Agent:
         run = await asyncio.to_thread(self.trace.start)
         evidence = {}
         usage = []
+        try:
+            occupancy_projection(question)
+        except ScopeRejected as rejected:
+            return await self._finish(run, usage, status="insufficient_data", reason=str(rejected))
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
         call_ids = set()
         catalog = None
@@ -205,6 +211,9 @@ class Agent:
                                 unit=proof.units[selection.field]))
         used = {claim.evidence_id: evidence[claim.evidence_id] for claim in claims}
         if request is None or {item.metric for item in used.values()} != request.metrics:
+            return await self._finish(run, usage, status="insufficient_data", reason="incomplete_request")
+        occupancy_fields = {claim.field for claim in claims if used[claim.evidence_id].metric == "get_occupancy"}
+        if not request.occupancy_fields <= occupancy_fields:
             return await self._finish(run, usage, status="insufficient_data", reason="incomplete_request")
         return await self._finish(run, usage, status=draft.status, claims=claims, evidence=list(used.values()))
 

@@ -100,3 +100,9 @@ server and preserves the model for tool selection and multi-metric
 selections. Unrecognized report requests abstain. Partial, mismatched,
 unknown and unsupported evidence cannot be rendered as a complete report.
 The frozen evaluation and the comparable live baseline remain unchanged.
+
+The follow-up CP2 correction distinguishes qualified occupancy fields from
+total inventory at request validation. Total-inventory counts or alternative
+denominators cause clarification before model or metric SQL execution.
+Mixed answers must cover explicitly requested occupancy fields. SQL business
+definitions, frozen inputs and the approved gate are unchanged.

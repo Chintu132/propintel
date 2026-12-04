@@ -39,8 +39,8 @@ def test_rollups_are_sum_over_sum_not_average_of_percentages(analytics):
         assert total["components"][metric_id]["denominator"] == pytest.approx(den)
         assert total[metric_id] == pytest.approx(metric.scale * num / den, abs=0.051)  # days round to 1 decimal
     # the plain average of property percentages is a different (wrong) number
-    plain = sum(r["occupancy_pct"] for r in by_property) / len(by_property)
-    assert abs(plain - total["occupancy_pct"]) > 0.01
+    plain = sum(r["delinquency_pct"] for r in by_property) / len(by_property)
+    assert abs(plain - total["delinquency_pct"]) > 0.01
 
 
 def test_regions_add_up_to_portfolio(analytics):

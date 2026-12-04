@@ -31,15 +31,15 @@ def test_every_key_number_resolves_from_the_analytics_layer(analytics, entry):
 
 def test_known_values_match_the_planted_stories(analytics):
     by_id = {e["id"]: e for e in ENTRIES}
-    assert golden.expected_numbers(analytics, by_id["g01"])[0] == "8.8%"            # Harbor Point leads delinquency
+    assert golden.expected_numbers(analytics, by_id["g01"])[0] == "9.3%"            # Harbor Point leads delinquency
     cedar = golden.expected_numbers(analytics, by_id["g06"])
     assert cedar[0].endswith("%") and float(cedar[0][:-1]) > 93 and float(cedar[1][:-1]) < 90
-    assert golden.expected_numbers(analytics, by_id["g13"])[2] == "18"             # Cedar Commons make-ready backlog
+    assert golden.expected_numbers(analytics, by_id["g13"])[2] == "20"             # Cedar Commons make-ready backlog
 
 
 def test_appears_matches_whole_numbers_only():
-    assert golden.appears("Harbor Point is at 8.8% now.", "8.8%")
-    assert not golden.appears("Harbor Point is at 18.8% now.", "8.8%")
+    assert golden.appears("Harbor Point is at 9.3% now.", "9.3%")
+    assert not golden.appears("Harbor Point is at 19.3% now.", "9.3%")
     assert not golden.appears("Rent is $11,234.", "$1,234")
     assert golden.appears("Rent is $1,234, up.", "$1,234")
 

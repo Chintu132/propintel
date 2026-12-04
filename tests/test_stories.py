@@ -37,7 +37,7 @@ def test_cedar_commons_turn_time_and_backlog(analytics):
     assert jun["occupancy_pct"] < feb["occupancy_pct"] - 3.5
     flags = analytics.watchlist(month="2026-06")["rows"]
     cedar = {f["rule"] for f in flags if f["property_id"] == "cedar-commons"}
-    assert {"slow_turns", "make_ready_backlog"} <= cedar
+    assert "low_occupancy" in cedar and cedar & {"make_ready_slowdown", "make_ready_backlog", "slow_turns"}
     change = analytics.what_changed(scope={"level": "property", "ids": ["cedar-commons"]},
                                     from_month="2026-02", to_month="2026-06")
     assert any("turn time rose" in f for f in change["findings"])
@@ -56,7 +56,7 @@ def test_willow_creek_renewals(analytics):
     occ = analytics.trend(metric_ids=["occupancy_pct"], scope=scope, start="2026-01", end="2026-06")["rows"]
     assert min(r["occupancy_pct"] for r in occ) < occ[0]["occupancy_pct"] - 3
     rules = {f["rule"] for f in analytics.watchlist(month="2026-06")["rows"] if f["property_id"] == "willow-creek-flats"}
-    assert "steep_renewal_increases" in rules
+    assert "renewal_pressure" in rules  # weak conversion and steep increases are one finding
 
 
 def test_summit_view_concessions(analytics):

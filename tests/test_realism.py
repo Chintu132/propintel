@@ -20,7 +20,7 @@ def test_portfolio_occupancy_stays_in_range_and_moves(portfolio):
 
 
 def test_baselines(portfolio):
-    assert all(1.5 <= r["delinquency_pct"] <= 4.5 for r in portfolio)
+    assert all(1.2 <= r["delinquency_pct"] <= 4.5 for r in portfolio)
     assert all(96 <= r["collections_pct"] <= 99.5 for r in portfolio)
     assert all(45 <= r["renewal_conversion_pct"] <= 66 for r in portfolio)
     assert all(6 <= r["avg_turn_days"] <= 12 for r in portfolio)

@@ -44,7 +44,7 @@ def test_ranking_question_uses_rank_and_cites_its_evidence(analytics, budget, pr
     model = FakeModel(turn([tool("rank", metric_id="delinquency_pct", limit=3)]), finish)
     result = run(analytics, budget, prompt, model, "Rank properties by delinquency")
     assert result.status == "answered"
-    assert "Harbor Point" in result.answer_markdown and "8.8%" in result.answer_markdown
+    assert "Harbor Point" in result.answer_markdown and "9.3%" in result.answer_markdown
     assert [e["function"] for e in result.evidence] == ["rank"] and len(result.evidence[0]["rows"]) == 3
     assert result.follow_ups == ["Why did Harbor Point change?"]
     assert (result.usage.model_calls, result.usage.tool_calls) == (2, 1)
@@ -160,7 +160,7 @@ def test_grounding_failure_gets_one_correction_and_then_passes(analytics, budget
 
     model = FakeModel(turn([tool("rank", metric_id="delinquency_pct", limit=1)]), wrong, corrected)
     result = run(analytics, budget, prompt, model, "Worst delinquency?")
-    assert result.status == "answered" and "8.8%" in result.answer_markdown
+    assert result.status == "answered" and "9.3%" in result.answer_markdown
     assert result.usage.model_calls == 3
 
 

@@ -7,9 +7,9 @@ SQL text is built only from the column names in the metric registry below.
 
 Roll-ups are always sum(numerator) / sum(denominator), never an average of percentages.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from difflib import get_close_matches
 import hashlib
 import json
@@ -48,6 +48,7 @@ class Metric:
     numerator: tuple
     denominator: tuple = ()
     scale: int = 1  # 100 for percentages
+    trailing: int = 0  # ratio over this many months ending at the month (0: just the month)
 
 
 def _m(id, label, unit, better, definition, kind, num, den=(), scale=1):
@@ -109,6 +110,10 @@ METRICS = [
     _m("renewal_conversion_pct", "Renewal conversion", "pct", True,
        "Renewals divided by expiring leases whose outcome is known (renewed or moved out).",
        "ratio", ["renewals"], ["renewal_decided"], 100),
+    Metric("renewal_conversion_3m_pct", "Renewal conversion (3-month)", "pct", True,
+           "Renewals divided by expiring leases whose outcome is known, summed over the three months ending at "
+           "the month (fewer months at the start of the data). Steadier than the single-month figure for small "
+           "communities.", "ratio", ("renewals",), ("renewal_decided",), 100, 3),
     _m("avg_renewal_increase_pct", "Average renewal increase", "pct", None,
        "Average rent increase on leases renewed in the period (renewal rent versus prior rent).",
        "ratio", ["sum_renewal_increase_pct"], ["renewals"]),
@@ -148,8 +153,10 @@ def definition_of(metric):
         "higher_is_better": metric.higher_is_better, "definition": metric.definition,
         "numerator": _terms(metric.numerator),
         "denominator": _terms(metric.denominator) if metric.denominator else None,
-        "rollup": {"ratio": "sum(numerator) / sum(denominator)", "flow": "sum over the months",
-                   "stock": "value at the last month in the range"}[metric.kind],
+        "rollup": ("sum(numerator) / sum(denominator) over the trailing %d months" % metric.trailing
+                   if metric.trailing else
+                   {"ratio": "sum(numerator) / sum(denominator)", "flow": "sum over the months",
+                    "stock": "value at the last month in the range"}[metric.kind]),
     }
 
 
@@ -416,6 +423,44 @@ def _value(metric, num, den):
 
 
 def _query(cur, cat, metrics, resolved, first, last, group_by, by_month, components=False):
+    """Aggregate rows for the metrics. Trailing metrics are built from monthly parts, summed over the window."""
+    trail = [m for m in metrics if m.trailing]
+    plain = [m for m in metrics if not m.trailing]
+    if not trail:
+        return _query_plain(cur, cat, metrics, resolved, first, last, group_by, by_month, components)
+    reach = max(m.trailing for m in trail) - 1
+    start = cat.months[max(0, cat.months.index(first) - reach)]
+    monthly = _query_plain(cur, cat, [replace(m, trailing=0) for m in trail], resolved, start, last,
+                           group_by, True, True)
+    labels = [_label(d) for d in cat.months]
+    parts = {(r.get("group_id"), r["month"]): r["components"] for r in monthly}
+    if plain:
+        rows = _query_plain(cur, cat, plain, resolved, first, last, group_by, by_month, components)
+    else:
+        wanted = [_label(d) for d in cat.months if first <= d <= last] if by_month else [_label(last)]
+        rows = []
+        for r in monthly:
+            if r["month"] in wanted:
+                row = {k: v for k, v in r.items() if k in ("group_id", "group_name", "scope")}
+                if by_month:
+                    row["month"] = r["month"]
+                rows.append(row)
+        if components:
+            for row in rows:
+                row["components"] = {}
+    for row in rows:
+        at = labels.index(row.get("month") or _label(last))
+        for m in trail:
+            window = [parts.get((row.get("group_id"), labels[j])) for j in range(max(0, at - m.trailing + 1), at + 1)]
+            num = sum((w[m.id]["numerator"] or 0) for w in window if w)
+            den = sum((w[m.id]["denominator"] or 0) for w in window if w)
+            row[m.id] = _value(m, num, den)
+            if components:
+                row["components"][m.id] = {"numerator": _number(num), "denominator": _number(den)}
+    return rows
+
+
+def _query_plain(cur, cat, metrics, resolved, first, last, group_by, by_month, components=False):
     """One aggregate query over property_month. Returns plain rows (dicts)."""
     # a stock metric over a range is read at the last month, unless we are listing every month
     ranged = first != last and not by_month
@@ -705,22 +750,26 @@ class Analytics:
             month = _month(cat, args.month, "month", cat.latest)
             index = cat.months.index(month)
             first = cat.months[index - 1] if index > 0 else month
-            ids = sorted({r["metric"] for r in WATCH_RULES})
+            ids = sorted({r["metric"] for r in WATCH_RULES} | {"occupancy_pct"})
             metrics = _metrics(ids)
             everyone = Resolved("portfolio", [], "Portfolio", list(cat.properties))
             rows = _query(cur, cat, metrics, everyone, first, month, "property", True, True)
             by = {(r["group_id"], r["month"]): r for r in rows}
+            portfolio_occ = _query(cur, cat, _metrics(["occupancy_pct"]), everyone, month, month, "none", False)[0][
+                "occupancy_pct"]
             flags = []
             for pid, info in cat.properties.items():
                 now = by[(pid, _label(month))]
                 old = by.get((pid, _label(first))) if first != month else None
+                found = {}
                 for rule in WATCH_RULES:
-                    flag = _apply_rule(rule, info, now, old)
+                    flag = _apply_rule(rule, info, now, old, portfolio_occ)
                     if flag:
-                        flags.append(flag)
+                        found[rule["rule"]] = flag
+                flags += _merge_related(found)
             flags.sort(key=lambda f: (f["severity"] != "high", f["property_name"], f["rule"]))
             rules = [{"rule": r["rule"], "metric": r["metric"], "test": r["test"], "threshold": r["threshold"],
-                      "high_threshold": r.get("high")} for r in WATCH_RULES]
+                      "high_threshold": r.get("high"), "next_step": r["step"]} for r in WATCH_RULES]
             norm = {"month": _label(month)}
             return _finish(cat, "watchlist", norm, flags, metrics, rules=rules)
         return self._run(work)
@@ -797,9 +846,9 @@ FUNCTIONS = ("catalog", "metrics", "rank", "trend", "compare", "what_changed", "
 
 PROFILE_KPIS = ["occupancy_pct", "leased_pct", "vacant_not_ready_units", "notice_units", "delinquency_pct",
                 "collections_pct", "avg_in_place_rent", "avg_market_rent", "avg_new_effective_rent",
-                "concession_rate_pct", "renewal_conversion_pct", "avg_renewal_increase_pct",
+                "concession_rate_pct", "renewal_conversion_3m_pct", "avg_renewal_increase_pct",
                 "avg_turn_days", "avg_wo_days", "move_ins", "move_outs"]
-PROFILE_TREND = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal_conversion_pct",
+PROFILE_TREND = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal_conversion_3m_pct",
                  "avg_turn_days", "avg_new_effective_rent"]
 
 DRIVER_AREAS = [
@@ -807,12 +856,12 @@ DRIVER_AREAS = [
                    "vacant_ready_units"]),
     ("delinquency", ["delinquency_pct", "delinquency_60_plus_pct", "collections_pct", "delinquent_balance",
                      "balance_90_plus"]),
-    ("renewals", ["renewal_conversion_pct", "avg_renewal_increase_pct", "expirations", "move_outs"]),
+    ("renewals", ["renewal_conversion_3m_pct", "renewal_conversion_pct", "avg_renewal_increase_pct", "expirations", "move_outs"]),
     ("turn time", ["avg_turn_days", "vacant_not_ready_units"]),
     ("pricing", ["avg_new_effective_rent", "concession_rate_pct", "avg_market_rent", "avg_in_place_rent"]),
 ]
 DRIVER_METRICS = list(dict.fromkeys(m for _, ids in DRIVER_AREAS for m in ids))
-CONTRIBUTION_METRICS = ["occupancy_pct", "delinquency_pct", "renewal_conversion_pct", "avg_turn_days"]
+CONTRIBUTION_METRICS = ["occupancy_pct", "delinquency_pct", "renewal_conversion_3m_pct", "avg_turn_days"]
 
 
 def _expirations(cur, month, property_ids, days, detail):
@@ -841,28 +890,41 @@ def _expirations(cur, month, property_ids, days, detail):
 
 # ---------------------------------------------------------------- watchlist rules
 
-# test: below / above on the month value; min_den: smallest denominator for the value to count.
+# Tests: below / above on the month's value; drop / rise against last month's value.
+# min_den is the smallest denominator for the value to count (small samples are ignored).
 WATCH_RULES = [
-    {"rule": "low_occupancy", "metric": "occupancy_pct", "test": "below", "threshold": 92.0, "high": 90.0},
-    {"rule": "occupancy_drop", "metric": "occupancy_pct", "test": "drop", "threshold": 4.0},
-    {"rule": "high_delinquency", "metric": "delinquency_pct", "test": "above", "threshold": 5.0, "high": 7.0},
-    {"rule": "low_collections", "metric": "collections_pct", "test": "below", "threshold": 95.0, "high": 92.0},
-    {"rule": "slow_turns", "metric": "avg_turn_days", "test": "above", "threshold": 14.0, "high": 18.0, "min_den": 3},
-    {"rule": "make_ready_backlog", "metric": "vacant_not_ready_units", "test": "above", "threshold": 8, "high": 12},
-    {"rule": "weak_renewals", "metric": "renewal_conversion_pct", "test": "below", "threshold": 42.0,
-     "high": 36.0, "min_den": 10},
+    {"rule": "low_occupancy", "metric": "occupancy_pct", "test": "low_occupancy", "threshold": 91.0, "high": 90.0,
+     "step": "Review the vacant and not-ready list, pricing against comps and leasing traffic."},
+    {"rule": "occupancy_drop", "metric": "occupancy_pct", "test": "drop", "threshold": 3.0, "high": 4.0,
+     "step": "Check this month's move-outs and units waiting on make-ready."},
+    {"rule": "high_delinquency", "metric": "delinquency_pct", "test": "above", "threshold": 5.0, "high": 7.0,
+     "step": "Review 61+ day balances and payment plans; confirm notices are going out on time."},
+    {"rule": "delinquency_rising", "metric": "delinquency_pct", "test": "rise", "threshold": 1.5,
+     "min_value": 4.0, "step": "Early warning: look at who moved into the 31-60 day bucket and call them now."},
+    {"rule": "low_collections", "metric": "collections_pct", "test": "below", "threshold": 95.0, "high": 92.0,
+     "step": "Check payment channels and the late-fee and notice process."},
+    {"rule": "slow_turns", "metric": "avg_turn_days", "test": "above", "threshold": 14.0, "high": 18.0, "min_den": 3,
+     "step": "Check make-ready vendor capacity and the units waiting the longest."},
+    {"rule": "make_ready_backlog", "metric": "vacant_not_ready_units", "test": "above", "threshold": 8, "high": 12,
+     "step": "Work the not-ready list oldest first and add vendor or in-house capacity."},
+    {"rule": "weak_renewals", "metric": "renewal_conversion_3m_pct", "test": "below", "threshold": 45.0,
+     "high": 38.0, "min_den": 15,
+     "step": "Compare renewal offers with market rent and talk to residents who did not renew."},
     {"rule": "steep_renewal_increases", "metric": "avg_renewal_increase_pct", "test": "above", "threshold": 7.0,
-     "min_den": 5},
-    {"rule": "heavy_concessions", "metric": "concession_rate_pct", "test": "above", "threshold": 60.0, "min_den": 1},
-    {"rule": "slow_service_requests", "metric": "avg_wo_days", "test": "above", "threshold": 4.5, "min_den": 20},
+     "min_den": 5, "step": "Test smaller increases or retention offers on leases coming up."},
+    {"rule": "heavy_concessions", "metric": "concession_rate_pct", "test": "above", "threshold": 60.0, "high": 90.0,
+     "min_den": 1, "step": "Compare effective rent against comps before extending the special."},
+    {"rule": "slow_service_requests", "metric": "avg_wo_days", "test": "above", "threshold": 4.5, "min_den": 20,
+     "step": "Review open requests by category and vendor response times."},
 ]
 _WORDS = {
     "below": "below the {threshold} floor", "above": "above the {threshold} limit",
     "drop": "down {change} points on last month (alert at {threshold})",
+    "rise": "up {change} points on last month (alert at {threshold})",
 }
 
 
-def _apply_rule(rule, info, now, old):
+def _apply_rule(rule, info, now, old, portfolio_occ=None):
     metric = BY_ID[rule["metric"]]
     value = now[metric.id]
     if value is None:
@@ -876,27 +938,93 @@ def _apply_rule(rule, info, now, old):
     change = _change(previous, value)
     test = rule["test"]
     severity = "medium"
-    if test == "below" and value < rule["threshold"]:
+    why = None
+    if test == "low_occupancy":
+        low = value < rule["threshold"]
+        gap = portfolio_occ is not None and portfolio_occ - value >= 3.0
+        twice = value < 92.0 and previous is not None and previous < 92.0
+        if not (low or gap or twice):
+            return None
+        severity = "high" if value < rule["high"] else "medium"
+        why = (f"below the {rule['threshold']:g}% floor" if low else
+               f"{portfolio_occ - value:.1f} points below the portfolio ({portfolio_occ:.1f}%)" if gap else
+               "below 92% for the second month in a row")
+    elif test == "below" and value < rule["threshold"]:
         severity = "high" if "high" in rule and value < rule["high"] else "medium"
     elif test == "above" and value > rule["threshold"]:
         severity = "high" if "high" in rule and value > rule["high"] else "medium"
     elif test == "drop" and change is not None and -change >= rule["threshold"]:
+        severity = "high" if -change >= rule["high"] else "medium"
         change = round(-change, 2)
+    elif test == "rise" and change is not None and change >= rule["threshold"] and 4.0 <= value <= 5.0:
+        pass  # early warning only once the level (4% or more) is worth a look; above 5% the delinquency rule covers it
     else:
         return None
     unit = {"pct": "%", "usd": "", "count": "", "days": " days"}[metric.unit]
-    shown = change if test == "drop" else None
-    words = _WORDS[test].format(threshold=f"{rule['threshold']:g}{unit}", change=shown)
     digits = 0 if metric.unit == "count" else 1
-    message = f"{metric.label} is {value:.{digits}f}{unit}, {words}."
-    if previous is not None and test != "drop":
-        message += f" Last month: {previous:.{digits}f}{unit}."
+    if why is None:
+        shown = change if test in ("drop", "rise") else None
+        why = _WORDS[test].format(threshold=f"{rule['threshold']:g}{unit}", change=shown)
+    message = f"{metric.label} is {_fmt(value, digits)}{unit}, {why}."
+    if previous is not None and test not in ("drop", "rise"):
+        message += f" Last month: {_fmt(previous, digits)}{unit}."
     return {
         "property_id": info["id"], "property_name": info["name"], "region": info["region"],
         "rule": rule["rule"], "metric": metric.id, "severity": severity, "value": value,
         "threshold": rule["threshold"], "previous_value": previous,
-        "change": _change(previous, value), "message": message,
+        "change": _change(previous, value), "message": message, "next_step": rule["step"],
     }
+
+
+def _fmt(value, digits=1):
+    """Round half up, so a flag reads the same as the dashboard (9.25 shows as 9.3)."""
+    return str(Decimal(str(value)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+
+
+def _worse(*flags):
+    return "high" if any(f["severity"] == "high" for f in flags) else "medium"
+
+
+def _merge_related(found):
+    """One finding per topic: related rules that fire for the same community are combined."""
+    # renewals: weak conversion together with steep increases
+    weak, steep = found.get("weak_renewals"), found.get("steep_renewal_increases")
+    if weak and steep:
+        found.pop("weak_renewals"), found.pop("steep_renewal_increases")
+        found["renewal_pressure"] = dict(
+            weak, rule="renewal_pressure",
+            message=(f"Renewals are converting at {weak['value']:.0f}% (last 3 months) while average renewal "
+                     f"increases are {steep['value']:.1f}%."),
+            next_step="Compare renewal offers with market rent; smaller increases or retention offers may "
+                      "keep more residents.")
+    # make-ready: slow turns together with a backlog
+    turns, backlog = found.get("slow_turns"), found.get("make_ready_backlog")
+    if turns and backlog:
+        found.pop("slow_turns"), found.pop("make_ready_backlog")
+        found["make_ready_slowdown"] = dict(
+            turns, rule="make_ready_slowdown", severity=_worse(turns, backlog),
+            message=(f"Average turn time is {turns['value']:.1f} days and {backlog['value']:.0f} units are "
+                     "waiting on make-ready."))
+    # delinquency: balances, early warning and collections
+    parts = [found.pop(n) for n in ("high_delinquency", "delinquency_rising", "low_collections") if n in found]
+    if parts:
+        main = dict(parts[0])
+        for extra in parts[1:]:
+            if extra["rule"] == "low_collections":
+                main["message"] += f" Collections are {extra['value']:.1f}%."
+            else:
+                main["message"] += f" Up {extra['change']:.1f} points on last month."
+        main["severity"] = _worse(*parts)
+        found[main["rule"]] = main
+    # occupancy: low level together with a sharp drop
+    parts = [found.pop(n) for n in ("low_occupancy", "occupancy_drop") if n in found]
+    if parts:
+        main = dict(parts[0])
+        for extra in parts[1:]:
+            main["message"] += f" Down {-extra['change']:.1f} points on last month." if extra["change"] else ""
+        main["severity"] = _worse(*parts)
+        found[main["rule"]] = main
+    return list(found.values())
 
 
 # ---------------------------------------------------------------- plain-language findings
@@ -945,12 +1073,12 @@ def _findings(cat, resolved, a, b, before, after, flows, contributors):
             text += f" Collections went from {c0:.1f}% to {c1:.1f}%."
         out.append(text)
 
-    now, was, delta = move("renewal_conversion_pct")
-    d0 = before["components"]["renewal_conversion_pct"]["denominator"]
-    d1 = after["components"]["renewal_conversion_pct"]["denominator"]
-    if delta is not None and abs(delta) >= 6 and (d0 or 0) >= 10 and (d1 or 0) >= 10:
-        text = (f"{who}: renewal conversion {'rose' if delta > 0 else 'fell'} from {was:.1f}% to {now:.1f}% "
-                f"({d0} and {d1} leases expiring).")
+    now, was, delta = move("renewal_conversion_3m_pct")
+    d0 = before["components"]["renewal_conversion_3m_pct"]["denominator"]
+    d1 = after["components"]["renewal_conversion_3m_pct"]["denominator"]
+    if delta is not None and abs(delta) >= 6 and (d0 or 0) >= 15 and (d1 or 0) >= 15:
+        text = (f"{who}: renewal conversion (3-month) {'rose' if delta > 0 else 'fell'} from {was:.1f}% to "
+                f"{now:.1f}% ({d0} and {d1} leases decided).")
         i1, i0 = after["avg_renewal_increase_pct"], before["avg_renewal_increase_pct"]
         if i1 is not None and i0 is not None and abs(i1 - i0) >= 1.0:
             text += f" Average renewal increase went from {i0:.1f}% to {i1:.1f}%."
@@ -981,7 +1109,7 @@ def _findings(cat, resolved, a, b, before, after, flows, contributors):
                        f"(${e0:,.0f} to ${e1:,.0f}).")
 
     names = {"occupancy_pct": "occupancy", "delinquency_pct": "delinquency",
-             "renewal_conversion_pct": "renewal conversion", "avg_turn_days": "turn time"}
+             "renewal_conversion_3m_pct": "renewal conversion", "avg_turn_days": "turn time"}
     for metric_id, noun in names.items():
         top = next((c for c in contributors if c["metric"] == metric_id), None)
         unit = "days" if metric_id == "avg_turn_days" else "points"

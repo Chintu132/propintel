@@ -13,7 +13,7 @@ import random
 IDENTITY = "northwind-v2"
 SEED = 20260630
 # Re-roll value per community (all zero except where a planted story needed a different roll).
-SALTS = {"harbor-point": 6, "cedar-commons": 2, "willow-creek-flats": 1, "summit-view": 1}
+SALTS = {"harbor-point": 9, "cedar-commons": 7, "willow-creek-flats": 4, "summit-view": 8, "sandpiper-cove": 1}
 
 HORIZON = date(2026, 6, 30)  # last day of data
 SIM_START = date(2025, 1, 1)
@@ -45,23 +45,23 @@ PROPERTIES = [
     ("maple-station", "Maple Station", "metro-north", "B", 2008, 248, "Fairview", 0.3),
     ("northgate-lofts", "Northgate Lofts", "metro-north", "A", 2022, 176, "Northfield", 0.6),
     ("oakmont-park", "Oakmont Park", "metro-north", "B", 2011, 296, "Oakmont", 0.9),
-    ("stonebridge-crossing", "Stonebridge Crossing", "metro-north", "C", 1985, 128, "Oakmont", -0.2),
+    ("stonebridge-crossing", "Stonebridge Crossing", "metro-north", "C", 1985, 128, "Oakmont", 0.0),
     ("harbor-point", "Harbor Point", "lakeshore", "B", 2001, 312, "Port Alder", 0.0),
     ("lakeview-landing", "Lakeview Landing", "lakeshore", "A", 2018, 384, "Port Alder", 0.4),
     ("pier-nine-residences", "Pier Nine Residences", "lakeshore", "A", 2021, 230, "Bayport", 0.3),
     ("shoreline-commons", "Shoreline Commons", "lakeshore", "B", 1999, 272, "Bayport", -0.1),
-    ("sandpiper-cove", "Sandpiper Cove", "lakeshore", "C", 1981, 96, "Gull Harbor", -0.4),
+    ("sandpiper-cove", "Sandpiper Cove", "lakeshore", "C", 1981, 96, "Gull Harbor", 0.3),
     ("the-lighthouse", "The Lighthouse", "lakeshore", "B", 2007, 204, "Gull Harbor", 0.2),
-    ("bayfront-terrace", "Bayfront Terrace", "lakeshore", "B", 1994, 158, "Port Alder", -0.3),
+    ("bayfront-terrace", "Bayfront Terrace", "lakeshore", "B", 1994, 158, "Port Alder", 0.0),
     ("marina-pointe", "Marina Pointe", "lakeshore", "A", 2014, 420, "Bayport", 0.2),
     ("willow-creek-flats", "Willow Creek Flats", "southgate", "B", 1990, 264, "Dunmore", 0.0),
     ("summit-view", "Summit View", "southgate", "C", 1978, 140, "Red Mesa", -0.2),
     ("magnolia-gardens", "Magnolia Gardens", "southgate", "B", 2003, 232, "Dunmore", 0.1),
-    ("pecan-grove", "Pecan Grove", "southgate", "C", 1986, 180, "Calloway", -0.3),
-    ("red-clay-village", "Red Clay Village", "southgate", "C", 1982, 80, "Calloway", -0.5),
+    ("pecan-grove", "Pecan Grove", "southgate", "C", 1986, 180, "Calloway", -0.1),
+    ("red-clay-village", "Red Clay Village", "southgate", "C", 1982, 80, "Calloway", -0.1),
     ("sunset-meadows", "Sunset Meadows", "southgate", "B", 1996, 308, "Red Mesa", 0.0),
     ("cypress-point", "Cypress Point", "southgate", "C", 1989, 118, "Dunmore", -0.4),
-    ("palmetto-square", "Palmetto Square", "southgate", "B", 2000, 200, "Calloway", -0.6),
+    ("palmetto-square", "Palmetto Square", "southgate", "B", 2000, 200, "Calloway", -0.3),
 ]
 
 UNIT_TYPES = ("studio", "1BR", "2BR", "3BR")
@@ -76,12 +76,12 @@ REGION_RENT = {"metro-north": 1.08, "lakeshore": 1.0, "southgate": 0.93}
 CLASS_RENT = {"A": 1.1, "B": 1.0, "C": 0.9}
 BASE_1BR = 1500
 REGION_GROWTH = {"metro-north": 0.035, "lakeshore": 0.03, "southgate": 0.022}
-REGION_GAP = {"metro-north": 22, "lakeshore": 28, "southgate": 35}  # days from ready to signed lease
-CLASS_GAP = {"A": -3, "B": 0, "C": 5}
-REGION_RENEW = {"metro-north": 0.59, "lakeshore": 0.56, "southgate": 0.54}
+REGION_GAP = {"metro-north": 22, "lakeshore": 28, "southgate": 26}  # days from ready to signed lease
+CLASS_GAP = {"A": -2, "B": 0, "C": 1}
+REGION_RENEW = {"metro-north": 0.62, "lakeshore": 0.585, "southgate": 0.56}
 REGION_INC = {"metro-north": 4.4, "lakeshore": 4.0, "southgate": 3.5}
 # leasing is faster in summer and slower in winter
-SEASON_GAP = {1: 1.8, 2: 1.7, 3: 1.3, 4: 1.0, 5: 0.8, 6: 0.65, 7: 0.65, 8: 0.75, 9: 0.95, 10: 1.2, 11: 1.5, 12: 1.8}
+SEASON_GAP = {1: 1.55, 2: 1.5, 3: 1.2, 4: 1.0, 5: 0.85, 6: 0.7, 7: 0.7, 8: 0.8, 9: 0.95, 10: 1.15, 11: 1.35, 12: 1.55}
 WO_CATEGORIES = (  # name, share, average days to complete
     ("plumbing", 0.20, 1.8), ("hvac", 0.18, 2.6), ("electrical", 0.10, 1.6),
     ("appliance", 0.16, 3.0), ("pest", 0.07, 2.2), ("locksmith", 0.05, 0.6),
@@ -113,7 +113,7 @@ class Property:
         r = self.rng
         self.growth = REGION_GROWTH[self.region] + r.uniform(-0.004, 0.004)
         self.rent_scale = REGION_RENT[self.region] * CLASS_RENT[self.cls] * r.uniform(0.96, 1.04)
-        self.gap = max(8.0, REGION_GAP[self.region] + CLASS_GAP[self.cls] - 6 * self.q + r.uniform(-2.5, 2.5))
+        self.gap = max(8.0, REGION_GAP[self.region] + CLASS_GAP[self.cls] - 2 * self.q + r.uniform(-2.5, 2.5))
         self.turn = max(6.0, min(11.5, 9.0 - 1.8 * self.q + r.uniform(-0.8, 0.8)))
         self.renew = REGION_RENEW[self.region] + {"A": 0.01, "B": 0, "C": -0.01}[self.cls] + 0.025 * self.q
         self.inc = REGION_INC[self.region] + r.uniform(-0.4, 0.4)
@@ -132,9 +132,9 @@ class Property:
             if d >= date(2026, 4, 1):
                 m = 0.22  # heavy concessions fill the building
             elif d >= date(2025, 10, 1):
-                m = 1.25  # soft leasing before the specials
+                m = 2.2  # soft leasing before the specials
         if self.slug == "willow-creek-flats" and d >= date(2026, 2, 1):
-            m = 1.8  # asking rents above what the market accepts
+            m = 1.5  # asking rents above what the market accepts
         return m
 
     def turn_days(self, d):
@@ -142,7 +142,7 @@ class Property:
         r = self.rng
         if self.slug == "cedar-commons" and d >= date(2026, 3, 1):
             ramp = min(1.0, (d - date(2026, 3, 1)).days / 21)
-            if r.random() < 0.5 * ramp:
+            if r.random() < 0.6 * ramp:
                 return r.randint(90, 200)  # stuck waiting on a vendor
             return lognormal_days(r, self.turn + 10 * ramp, 0.5)
         return lognormal_days(r, self.turn, 0.32)
@@ -158,9 +158,9 @@ class Property:
         if self.slug == "willow-creek-flats":
             p += 0.03
             if end_on >= date(2026, 1, 1):
-                p -= 0.1  # residents push back on 8 to 10% increases
+                p -= 0.06  # residents push back on 8 to 10% increases
         if self.slug == "cedar-commons" and end_on >= date(2026, 3, 1):
-            p -= 0.28  # slow repairs push residents out
+            p -= 0.12  # slow repairs push residents out
         return min(0.9, max(0.2, p))
 
     def concession(self, signed_on, rent):
@@ -229,11 +229,14 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
         leases.append(row)
         return row
 
-    def gap_sign(day_from, ):
-        """Day a lease is signed, using a daily chance that follows the season."""
+    def gap_sign(day_from):
+        """Day a lease is signed. Daily leasing speed follows the season; the wait is steadier than a coin flip."""
+        need = r.gammavariate(3, 1 / 3)  # mean 1
+        used = 0.0
         d = day_from
         while d <= HORIZON:
-            if r.random() < 1.0 / prop.gap_mean(d):
+            used += 1.0 / prop.gap_mean(d)
+            if used >= need:
                 return d
             d += timedelta(days=1)
         return None
@@ -387,7 +390,7 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
     return units, leases, unit_months, ledger, make_ready, orders
 
 
-HARBOR_ONSET = {(2026, 2): 0.007, (2026, 3): 0.007, (2026, 4): 0.003, (2026, 5): 0.0015, (2026, 6): 0.001}
+HARBOR_ONSET = {(2026, 2): 0.009, (2026, 3): 0.009, (2026, 4): 0.004, (2026, 5): 0.002, (2026, 6): 0.001}
 WARM_UP = [month_end(2024, m) for m in range(7, 13)]  # months run before the data starts, so balances are realistic in Jan 2025
 
 
@@ -402,9 +405,9 @@ def build_ledger(prop, leases, lease_start):
         renewed = lid in successors
         x = r.random()
         if x < 0.93:
-            pay, catch = 0.992, 0.95  # pays on time, clears any backlog
-        elif x < 0.9985:
-            pay, catch = 0.85, 0.85  # sometimes late
+            pay, catch = 0.994, 0.96  # pays on time, clears any backlog
+        elif x < 0.9995:
+            pay, catch = 0.87, 0.88  # sometimes late
         else:
             pay, catch = 0.30, 0.15  # chronic
         miss = 1 - pay

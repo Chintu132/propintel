@@ -67,10 +67,30 @@ METRICS = {
 REPORT_WORDS = frozenset(
     "a an the in at for within property region id on as of specifically give show report count what "
     "is are how many much has have their its s and with including if applicable any undefined "
-    "counts number numbers total totals remains already out next over too please tell me can could you".split()
+    "counts number numbers all total totals remains already out next over too please tell me can could you".split()
 )
 RATE_WORDS = frozenset("rate ratio percent percentage numerator denominator".split())
 UNSUPPORTED_PROJECTION = re.compile(r"\b(?:delinquen\w*|make[ -]ready)\s+(?:rate|ratio|percent|percentage)\b")
+OCCUPIED_COUNT = re.compile(
+    r"\b(?:occupied(?:\s+(?:and\s+)?rentable)?\s+(?:units?|counts?)|"
+    r"(?:how many|count of|number of)\s+occupied(?:\s+(?:rentable\s+)?(?:units?|counts?))?)\b"
+)
+RENTABLE_COUNT = re.compile(
+    r"\b(?:rentable(?:\s+and\s+occupied)?\s+(?:units?|counts?)|"
+    r"(?:how many|count of|number of)\s+rentable(?:\s+(?:units?|counts?))?)\b"
+)
+INVENTORY_MEASURE = re.compile(r"\b(?:units?|inventory|non[- ]?rentable)\b")
+DENOMINATOR = re.compile(
+    r"\b(?:(?:out of|divided by|over|per|(?:percent|percentage)\s+of|denominator\s+(?:is|of|using))\s+"
+    r"|denominator\s*:\s*)"
+)
+POSTFIX_DENOMINATOR = re.compile(r"\s+as\s+(?:(?:the|a)\s+)?denominator\b")
+RENTABLE_DENOMINATOR = re.compile(r"(?:(?:the|all|total)\s+)*rentable\s+units?\b")
+RENTABLE_SUFFIX = re.compile(r"\brentable\s+units?$")
+OCCUPANCY_RATIO_LEFT = re.compile(
+    r"\b(?:occupied\s+(?:rentable\s+)?units?|occupancy)"
+    r"(?:\s+(?:as\s+a|percent|percentage|rate|ratio))*\s*$"
+)
 REPORT_METRIC_WORDS = {
     "get_occupancy": RATE_WORDS | frozenset("occupancy occupied rentable unit units".split()),
     "get_delinquency": frozenset(
@@ -94,11 +114,63 @@ class Request:
     property_id: str | None
     region: str | None
     window_days: int | None
+    occupancy_fields: frozenset[str]
+
+
+def requested_metrics(question):
+    return frozenset(name for name, pattern in METRICS.items() if pattern.search(question))
+
+
+def occupancy_projection(question, metrics=None):
+    """Bind the occupancy record to occupied and rentable populations only."""
+    question = question.casefold()
+    if metrics is None:
+        metrics = requested_metrics(question)
+    if not metrics and INVENTORY_MEASURE.search(question):
+        raise ScopeRejected("unsupported_occupancy_projection")
+    if "get_occupancy" not in metrics:
+        return frozenset()
+    text = question.replace("%", " percent ")
+    specified = list(DENOMINATOR.finditer(text))
+    postfix = list(POSTFIX_DENOMINATOR.finditer(text))
+    for match in specified:
+        if not RENTABLE_DENOMINATOR.match(text, match.end()):
+            raise ScopeRejected("unsupported_occupancy_denominator")
+        if not match[0].startswith("denominator") and not OCCUPANCY_RATIO_LEFT.search(text[:match.start()]):
+            raise ScopeRejected("unsupported_occupancy_projection")
+    for match in postfix:
+        if not RENTABLE_SUFFIX.search(text[:match.start()]):
+            raise ScopeRejected("unsupported_occupancy_denominator")
+
+    # Unqualified units can refer to a larger population than rentable units.
+    # When make-ready is also requested, its own vacant-unit field is explicit.
+    remainder = RENTABLE_COUNT.sub(" ", OCCUPIED_COUNT.sub(" ", text))
+    if "get_make_ready" in metrics:
+        remainder = re.sub(r"\b(?:open\s+)?vacant[- ]units?\b", " ", remainder)
+    if INVENTORY_MEASURE.search(remainder):
+        raise ScopeRejected("unsupported_occupancy_projection")
+
+    fields = set()
+    if OCCUPIED_COUNT.search(text):
+        fields.add("occupied_units")
+    separate_rentable = re.sub(r"\boccupied\s+rentable\s+(?:units?|counts?)\b", " ", text)
+    if RENTABLE_COUNT.search(separate_rentable):
+        fields.add("rentable_units")
+    if specified or postfix or re.search(r"\boccupancy\s+(?:percent|percentage|rate|ratio)\b", text) or not fields:
+        fields.add("occupancy_pct")
+    if metrics == {"get_occupancy"}:
+        if re.search(r"\bnumerator\b", text):
+            fields.add("occupied_units")
+        if re.search(r"\bdenominator\b", text):
+            fields.add("rentable_units")
+    return frozenset(fields)
 
 
 def supported_report(question, request):
     """Limit evidence rendering to the fields of the requested standard metrics."""
     text = DATE.sub(" ", question.casefold()).replace("%", " percent ")
+    if "get_occupancy" in request.metrics:
+        text = text.replace("divided by", "out of")
     if request.window_days is not None:
         text = DURATION.sub(" ", text)
     if not re.fullmatch(r"[a-z0-9\s,.'’?:-]+", text) or UNSUPPORTED_PROJECTION.search(text):
@@ -236,7 +308,8 @@ def validate_request(question, properties):
         raise ScopeRejected("metric_not_requested")
     if UNSUPPORTED_COMBINATION.search(question):
         raise ScopeRejected("unsupported_combination")
-    metrics = frozenset(name for name, pattern in METRICS.items() if pattern.search(question))
+    metrics = requested_metrics(question)
+    occupancy_fields = occupancy_projection(question, metrics)
     if not metrics:
         raise ScopeRejected("metric_not_requested")
     try:
@@ -252,7 +325,7 @@ def validate_request(question, properties):
         raise ScopeRejected("date_mismatch")
     window = duration(question, metrics)
     prop, region = requested_scope(question, properties)
-    return Request(metrics, next(iter(dates)), prop, region, window)
+    return Request(metrics, next(iter(dates)), prop, region, window, occupancy_fields)
 
 
 def resolve(request, name, filters, properties):

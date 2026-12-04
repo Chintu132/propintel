@@ -56,3 +56,8 @@ values, units and evidence IDs without a final model response. Requests
 must use supported metric wording and fields. Unsupported projections
 require clarification. Multi-metric questions still use model selections
 that the server checks against the complete requested evidence.
+
+Occupancy divides occupied rentable units by rentable units. Requests for
+a total-inventory count or a different denominator receive clarification
+before a model or SQL tool runs. A mixed-metric answer must include the
+occupancy fields explicitly requested.

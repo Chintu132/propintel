@@ -368,6 +368,75 @@ def test_partial_sql_record_is_never_rendered(alternate_catalog, settings, monke
     assert next(detail["status"] for kind, detail in steps if kind == "tool") == "rejected_evidence"
 
 
+@pytest.mark.parametrize("region", ["harbor", "prairie"])
+@pytest.mark.parametrize(("measurement", "reason"), [
+    ("occupancy percent and total unit count", "unsupported_occupancy_projection"),
+    ("occupied units as a percentage of total units", "unsupported_occupancy_denominator"),
+])
+def test_total_inventory_probes_require_clarification_before_execution(
+    alternate_catalog, settings, region, measurement, reason,
+):
+    result, steps = answer(
+        alternate_catalog, settings, f"For region {region} on 2026-06-30 give {measurement}.",
+        [tool("one", "get_occupancy", DAY | {"region": region})],
+    )
+    assert result["status"] == "insufficient_data" and result["reason"] == reason
+    assert "rentable units" in result["clarification"]
+    assert result["claims"] == result["evidence"] == result["usage"] == []
+    assert [kind for kind, _ in steps] == ["outcome"]
+
+
+@pytest.mark.parametrize(("request_text", "reason"), [
+    ("Give the total number of units in region Prairie on 2026-06-30", "unsupported_occupancy_projection"),
+    ("Give occupancy in Prairie on 2026-06-30 with occupied units as the denominator",
+     "unsupported_occupancy_denominator"),
+    ("Give rentable units divided by rentable units in region Prairie on 2026-06-30",
+     "unsupported_occupancy_projection"),
+])
+def test_inventory_or_nonrentable_formula_cannot_use_standard_report(
+    alternate_catalog, settings, request_text, reason,
+):
+    result, steps = answer(
+        alternate_catalog, settings, request_text,
+        [tool("one", "get_occupancy", DAY | {"region": "prairie"})],
+    )
+    assert result["reason"] == reason and result["clarification"] and not result["claims"]
+    assert all(kind != "tool" for kind, _ in steps)
+
+
+@pytest.mark.parametrize(("region", "occupied", "rentable"), [("harbor", 4, 6), ("prairie", 2, 3)])
+def test_qualified_rentable_denominator_remains_supported(alternate_catalog, settings, region, occupied, rentable):
+    result, steps = answer(
+        alternate_catalog, settings,
+        f"For region {region} on 2026-06-30 give occupied rentable units divided by total rentable units.",
+        [tool("one", "get_occupancy", DAY | {"region": region})],
+    )
+    assert {row["field"]: row["value"] for row in result["claims"]} == {
+        "occupied_units": occupied, "rentable_units": rentable, "occupancy_pct": 66.67,
+    }
+    assert steps[-1][1]["rendering"] == "verified_sql"
+
+
+def test_model_selection_cannot_omit_explicit_occupancy_measurement(alternate_catalog, settings):
+    def omit_rentable(messages):
+        proofs = [json.loads(row["content"]) for row in messages if row["role"] == "tool"]
+        fields = {"get_occupancy": "occupancy_pct", "get_delinquency": "unpaid_cents"}
+        return ModelTurn("offline-test", content=json.dumps({
+            "status": "answered",
+            "claims": [{"evidence_id": proof["evidence_id"], "field": fields[proof["metric"]]} for proof in proofs],
+        }))
+
+    result, steps = answer(
+        alternate_catalog, settings,
+        "For region Prairie on 2026-06-30 give occupancy percent, rentable unit count and unpaid balance.",
+        [tool("one", "get_occupancy", DAY | {"region": "prairie"}),
+         tool("two", "get_delinquency", DAY | {"region": "prairie"})],
+        omit_rentable,
+    )
+    assert result["status"] == "insufficient_data" and result["reason"] == "incomplete_request"
+    assert result["claims"] == [] and sum(kind == "tool" for kind, _ in steps) == 2
+
+
 def test_local_ci_has_no_live_dispatch_provider_secrets_or_candidate_artifact_download():
     root = Path(__file__).resolve().parents[1] / ".github/workflows"
     workflow = (root / "propintel.yml").read_text()

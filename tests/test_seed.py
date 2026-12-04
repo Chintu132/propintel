@@ -22,7 +22,7 @@ def role_state(admin):
                              WHERE rolname IN ('propintel_reader', 'propintel_writer') ORDER BY 1""").fetchall()
     grants = admin.execute("""SELECT r, t, has_table_privilege(r, t, 'SELECT'), has_table_privilege(r, t, 'INSERT')
                               FROM unnest(ARRAY['propintel_reader', 'propintel_writer']) r,
-                                   unnest(ARRAY['trace.sessions', 'trace.runs', 'trace.steps']) t""").fetchall()
+                                   unnest(ARRAY['app.ai_budget', 'app.ai_reservations', 'app.ai_session_usage', 'app.ai_turns']) t""").fetchall()
     return roles, grants
 
 
@@ -64,7 +64,20 @@ def test_admin_dsn_environment_variable_is_used(monkeypatch, local_database):
 
 def test_seed_script_does_not_touch_roles():
     text = "".join(open(f"{seeding.ROOT}/sql/{n}").read().upper() for n in
-                   ("002_schema.sql", "003_semantic_views.sql", "004_trace_details.sql", "005_ai_budget.sql"))
+                   ("002_schema.sql", "003_semantic_views.sql", "005_ai_budget.sql"))
     for word in ("CREATE ROLE", "DROP ROLE", "ALTER ROLE", "PASSWORD", "REVOKE"):
         assert word not in text
-    assert "DROP SCHEMA" not in text
+    assert text.count("DROP SCHEMA") == 1 and "DROP SCHEMA IF EXISTS TRACE CASCADE" in text  # only the unused trace schema
+
+
+def test_seed_drops_a_leftover_trace_schema_and_nothing_else(admin, tables):
+    roles_before = role_state(admin)
+    admin.rollback()
+    admin.execute("CREATE SCHEMA IF NOT EXISTS trace")
+    admin.execute("CREATE TABLE IF NOT EXISTS trace.sessions (session_id uuid PRIMARY KEY)")
+    admin.commit()
+    seeding.seed(admin, tables)
+    admin.rollback()
+    assert admin.execute("SELECT count(*) FROM pg_namespace WHERE nspname = 'trace'").fetchone() == (0,)
+    assert admin.execute("SELECT count(*) FROM app.ai_turns").fetchone() is not None  # the app schema is kept
+    assert role_state(admin) == roles_before

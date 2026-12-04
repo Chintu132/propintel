@@ -1,3 +1,12 @@
+-- One-time setup, run by the database owner before the first seed. It creates the two login roles and the
+-- analytics schema. It works in whatever database you are connected to.
+--
+--   export PROPINTEL_READER_PASSWORD='...'   # passwords for the new roles; they must differ
+--   export PROPINTEL_WRITER_PASSWORD='...'
+--   psql "$PROPINTEL_ADMIN_DSN" -f sql/001_schema.sql
+--
+-- Run it once. It is not meant to be repeated (the roles already exist the second time).
+-- The seed (data/seed.py) never creates or changes roles.
 \set ON_ERROR_STOP on
 \getenv reader_password PROPINTEL_READER_PASSWORD
 \getenv writer_password PROPINTEL_WRITER_PASSWORD
@@ -6,51 +15,14 @@ BEGIN;
 CREATE ROLE propintel_reader LOGIN NOINHERIT PASSWORD :'reader_password';
 CREATE ROLE propintel_writer LOGIN NOINHERIT PASSWORD :'writer_password';
 
-REVOKE ALL ON DATABASE propintel FROM PUBLIC;
-REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT CONNECT ON DATABASE propintel TO propintel_reader, propintel_writer;
-
-CREATE SCHEMA analytics;
-CREATE SCHEMA trace;
-GRANT USAGE ON SCHEMA analytics TO propintel_reader;
-GRANT USAGE ON SCHEMA trace TO propintel_writer;
-
-CREATE TABLE trace.sessions (
-    session_id uuid PRIMARY KEY,
-    created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE trace.runs (
-    session_id uuid NOT NULL REFERENCES trace.sessions,
-    run_id uuid NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (session_id, run_id)
-);
-
-CREATE TABLE trace.steps (
-    session_id uuid NOT NULL,
-    run_id uuid NOT NULL,
-    ordinal integer NOT NULL CHECK (ordinal > 0),
-    kind text NOT NULL CHECK (kind <> ''),
-    created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (session_id, run_id, ordinal),
-    FOREIGN KEY (session_id, run_id) REFERENCES trace.runs
-);
-
 DO $$
-DECLARE
-    table_name text;
 BEGIN
-    FOREACH table_name IN ARRAY ARRAY['sessions', 'runs', 'steps'] LOOP
-        EXECUTE format('ALTER TABLE trace.%I ENABLE ROW LEVEL SECURITY', table_name);
-        EXECUTE format(
-            'CREATE POLICY session_owner ON trace.%I TO propintel_writer '
-            'USING (session_id = nullif(current_setting(''propintel.session_id'', true), '''')::uuid)',
-            table_name
-        );
-    END LOOP;
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO propintel_reader, propintel_writer', current_database());
 END;
 $$;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
 
-GRANT SELECT, INSERT ON trace.sessions, trace.runs, trace.steps TO propintel_writer;
+CREATE SCHEMA analytics;
+GRANT USAGE ON SCHEMA analytics TO propintel_reader;
 COMMIT;

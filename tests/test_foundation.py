@@ -1,5 +1,4 @@
 from dataclasses import replace
-from uuid import UUID
 
 from fastapi.testclient import TestClient
 import psycopg
@@ -7,17 +6,6 @@ import pytest
 
 from app.config import Settings
 from app.main import create_app
-
-
-ALICE = UUID(int=1)
-BOB = UUID(int=2)
-RUN = UUID(int=3)
-
-
-def select_session(connection, session_id):
-    connection.execute(
-        "SELECT set_config('propintel.session_id', %s, true)", (str(session_id),)
-    )
 
 
 def test_health_probes_both_database_roles(settings, monkeypatch):
@@ -60,7 +48,7 @@ def test_analytics_reader_can_select_only_reviewed_objects(admin, settings, writ
             for statement in (
                 "SELECT * FROM analytics.pi01_private",
                 "INSERT INTO analytics.pi01_reviewed VALUES (1)",
-                "SELECT * FROM trace.steps",
+                "SELECT * FROM app.ai_turns",
                 "CREATE TABLE analytics.pi01_denied (value integer)",
                 "CREATE TEMP TABLE pi01_denied (value integer)",
             ):
@@ -74,53 +62,17 @@ def test_analytics_reader_can_select_only_reviewed_objects(admin, settings, writ
         admin.commit()
 
 
-def test_writer_cannot_change_existing_traces(writer):
-    select_session(writer, ALICE)
-    writer.execute("INSERT INTO trace.sessions VALUES (%s)", (ALICE,))
+def test_writer_uses_the_app_schema_only(writer):
+    assert writer.execute("SELECT count(*) FROM app.ai_budget").fetchone() is not None
     for statement in (
-        "CREATE TABLE trace.pi01_denied (value integer)",
-        "UPDATE trace.sessions SET created_at = now()",
-        "DELETE FROM trace.sessions",
-        "TRUNCATE trace.sessions",
+        "SELECT * FROM analytics.properties",
+        "CREATE TABLE app.pi01_denied (value integer)",
+        "DELETE FROM app.ai_turns",
+        "UPDATE app.ai_turns SET question = 'x'",
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), writer.transaction():
             writer.execute(statement)
 
 
-def test_writer_session_scope_and_trace_links(writer):
-    for session_id in (ALICE, BOB):
-        select_session(writer, session_id)
-        writer.execute("INSERT INTO trace.sessions VALUES (%s)", (session_id,))
-
-    select_session(writer, ALICE)
-    writer.execute("INSERT INTO trace.runs VALUES (%s, %s)", (ALICE, RUN))
-    writer.execute(
-        "INSERT INTO trace.steps VALUES (%s, %s, 1, 'fixture')", (ALICE, RUN)
-    )
-    assert writer.execute("SELECT session_id FROM trace.sessions").fetchall() == [(ALICE,)]
-    assert writer.execute("SELECT ordinal FROM trace.steps").fetchall() == [(1,)]
-
-    select_session(writer, BOB)
-    assert writer.execute("SELECT session_id FROM trace.sessions").fetchall() == [(BOB,)]
-    assert writer.execute("SELECT run_id FROM trace.runs").fetchall() == []
-    assert writer.execute("SELECT ordinal FROM trace.steps").fetchall() == []
-    with pytest.raises(psycopg.errors.ForeignKeyViolation), writer.transaction():
-        writer.execute(
-            "INSERT INTO trace.steps VALUES (%s, %s, 1, 'fixture')", (BOB, RUN)
-        )
-    with pytest.raises(psycopg.errors.InsufficientPrivilege), writer.transaction():
-        writer.execute(
-            "INSERT INTO trace.runs VALUES (%s, %s)", (ALICE, UUID(int=4))
-        )
-
-
-def test_writer_has_no_scope_in_new_transaction(writer):
-    select_session(writer, ALICE)
-    writer.execute("INSERT INTO trace.sessions VALUES (%s)", (ALICE,))
-    writer.rollback()
-    assert writer.execute(
-        "SELECT nullif(current_setting('propintel.session_id', true), '')"
-    ).fetchone() == (None,)
-    assert writer.execute("SELECT session_id FROM trace.sessions").fetchall() == []
-    with pytest.raises(psycopg.errors.InsufficientPrivilege), writer.transaction():
-        writer.execute("INSERT INTO trace.sessions VALUES (%s)", (ALICE,))
+def test_no_trace_schema_is_left(admin):
+    assert admin.execute("SELECT count(*) FROM pg_namespace WHERE nspname = 'trace'").fetchone() == (0,)

@@ -2,7 +2,7 @@
 
 Run `python -m data.seed --reset-demo`. It rebuilds the analytics schema contents and
 reloads the data, so it is safe to run again. It never creates or changes roles, and it
-leaves the trace schema and its grants alone.
+leaves the roles and their grants alone.
 
 Set PROPINTEL_ADMIN_DSN to use a full connection string (for a hosted database).
 Without it the local development database is used.
@@ -54,7 +54,6 @@ def seed(connection, tables=None):
             (IDENTITY, fingerprint(tables)),
         )
         run_file(connection, "003_semantic_views.sql")
-        run_file(connection, "004_trace_details.sql")
         run_file(connection, "005_ai_budget.sql")
     connection.execute("ANALYZE")
 

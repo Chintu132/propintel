@@ -1,4 +1,4 @@
-name: PropIntel deterministic checks and evaluation
+name: PropIntel deterministic checks
 on:
   pull_request:
 
@@ -22,23 +22,3 @@ jobs:
       - run: python -m pytest -q
       - if: always()
         run: docker compose down -v
-
-  review_gate:
-    needs: deterministic
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: python -m pip install -e .
-      # No trusted live artifact source is configured. Relevant PRs fail closed.
-      - run: python -m eval.gate --base "$BASE_SHA" --sha "$HEAD_SHA"

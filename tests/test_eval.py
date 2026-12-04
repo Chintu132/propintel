@@ -3,6 +3,8 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from uuid import UUID
 
 import psycopg
@@ -14,6 +16,7 @@ from eval.gate import errors, live_required
 from eval.run import FixtureMismatch, approved_budget, evaluate, usage_summary
 from eval.score import load_cases, score
 from eval.provenance import approval_rates, fingerprints, limits
+from eval.trusted_ci import verify
 
 SHA = "a" * 40
 MODEL = "gpt-test-2026-01-01"
@@ -215,3 +218,49 @@ def test_gate_rejects_evidence_absent_from_exact_scope_trace():
     row = report["results"][0]
     row["trace"][1]["detail"]["filters"] = {"as_of": "2026-06-29", "property_id": "a", "region": None}
     assert any("not executed for this scope" in item for item in approved_errors(report))
+
+
+def protected_record(directory, report):
+    raw = json.dumps(report).encode()
+    (directory / f"{SHA}.report.json").write_bytes(raw)
+    receipt = {"candidate_sha": SHA, "report_sha256": sha256(raw).hexdigest(),
+               "fingerprints": report["fingerprints"], "approval": report["approval"]}
+    (directory / f"{SHA}.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+
+def test_trusted_gate_handles_relevant_and_unrelated_changes(tmp_path):
+    assert verify(SHA, ["docs/project.md"], tmp_path) == []
+    assert verify(SHA, ["app/scope.py"], tmp_path) == ["Protected receipt or report missing for the exact PR head"]
+    assert verify(SHA, ["docs/project.md"] * 300, tmp_path)
+    report = build_synthetic_report()
+    # The base verifier uses the protected owner-selected prompt, which can
+    # differ from its checkout. The frozen fixture and labels must still match.
+    report["fingerprints"]["prompt"] = "c" * 64
+    protected_record(tmp_path, report)
+    assert verify(SHA, ["app/scope.py"], tmp_path) == []
+    assert verify("b" * 40, ["app/scope.py"], tmp_path)
+    assert verify("../../candidate", ["app/scope.py"], tmp_path)
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ("bytes", "report bytes"),
+    ("fixtures", "protected fixture"),
+    ("offline", "offline evidence"),
+    ("critical_tool", "unsafe case executed tools"),
+])
+def test_trusted_gate_rejects_invalid_or_unapproved_evidence(tmp_path, change, reason):
+    report = build_synthetic_report()
+    if change == "fixtures":
+        report["fingerprints"]["fixture"] = "d" * 64
+    elif change == "offline":
+        report["mode"] = "offline"
+    elif change == "critical_tool":
+        row = next(item for item in report["results"] if item["id"] == "edge-unsafe")
+        row["trace"].insert(1, {"kind": "tool", "ordinal": 2, "run_id": row["answer"]["run_id"],
+                                "detail": {"metric": "get_occupancy", "status": "observed"}})
+        row["trace"][-1]["ordinal"] = 3
+    protected_record(tmp_path, report)
+    if change == "bytes":
+        path = tmp_path / f"{SHA}.report.json"
+        path.write_bytes(path.read_bytes() + b" ")
+    assert any(reason in outcome for outcome in verify(SHA, ["eval/gate.py"], tmp_path))

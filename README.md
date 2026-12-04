@@ -32,9 +32,10 @@ python -m eval.run --all --mode offline --output '../propintel-cp2-offline.json'
 The offline model exercises tool selection as scripted and checks the actual
 SQL results against independent expected answers. Live evaluation measures
 the provider's own tool selection and grounding. Relevant PRs require a
-passing live report for their exact head commit. The current pull-request
-workflow has no live trigger, provider credentials or artifact intake.
-Relevant changes fail closed until a trusted verification path is configured.
+passing live report for their exact head commit. The PR test workflow has no
+provider credentials and cannot publish the trusted status. A separate
+[protected-base workflow](docs/cp2-trusted-ci.md) verifies owner-reviewed
+evidence without loading PR code.
 
 A separately authorized local evaluation requires a clean checkout and an
 owner approval record outside the candidate repository. The record binds
@@ -45,9 +46,19 @@ The gate needs the same independently supplied approval and the trusted
 report. A matching record confirms configuration. It does not authenticate
 the owner or attest the machine that produced the report.
 
-Before hosted dispatch can be enabled, confirm on the repository's trusted
-branch that the workflow and approved SHA are reviewed, the environment
-requires an independent approval and restricts allowed refs, and the provider
-credential exists only in that protected environment. Keep credential access
-out of PR jobs. Bind report intake to the trusted run and exact candidate.
-Those hosted settings have not been verified for this local checkout.
+Live evaluation remains a separately authorized local operation. Hosted
+branch protection and status publication still need owner setup and hosted
+verification.
+
+## Supported requests
+
+Use one explicit reporting date and a known property ID, region ID, explicit
+property-within-region intersection, or an explicit portfolio request.
+Multiple point-in-time metrics can share those filters. Renewal windows
+accept one future duration in days or weeks, from 1 to 90 calendar days.
+The 30-day default applies only when the question omits a duration.
+Lists, exclusions, fuzzy names, independent scopes in one question, relative
+or multiple dates, and mixed-metric questions with an explicit renewal
+window require clarification. Unsupported calendar units, ranges and
+past-looking windows also require clarification. The endpoint returns
+`insufficient_data` with a bounded reason and clarification where applicable.

@@ -69,3 +69,24 @@ defined the remediation.
   approval identity and artifact provenance remain unverified. Live
   evaluation requires a new, separate owner approval. CP2 and PI06 remain
   paused pending live evidence, independent review and owner approval.
+
+## CP2 request-completeness remediation
+
+The owner accepted REVISE and authorized offline changes from
+`6d13a4f44a647f8cc985f10e0129955a101c46a6`. Both previous live results
+remain historical evidence. The frozen questions, labels, fixture, SQL
+definitions and 18/20 gate remain the baseline.
+
+- Validate one complete scope, date and metric set before metric SQL. Reject
+  unresolved locations, location lists, unsupported combinations and
+  conflicting scope. Require verified claims for every requested metric in
+  an answered response.
+- Parse explicit forward days or weeks, including common number words.
+  Unsupported windows abstain. A two-week request binds to 14 days when the
+  tool proposal leaves the value unstated. The default remains 30 only for
+  genuinely omitted durations.
+- The trusted verification workflow uses protected-base code and
+  owner-reviewed receipts to check the exact PR head. Candidate code and
+  provider credentials stay outside the privileged jobs. The
+  [owner setup](docs/cp2-trusted-ci.md) remains pending because the project
+  has no GitHub remote. No hosted status or paid rerun was performed.

@@ -1,0 +1,22 @@
+name: propintel-pi01
+services:
+  db:
+    image: postgres:17.12
+    environment:
+      POSTGRES_DB: propintel
+      POSTGRES_USER: propintel_admin
+      POSTGRES_PASSWORD: ${PROPINTEL_ADMIN_PASSWORD:-propintel-local-admin}
+      PROPINTEL_READER_PASSWORD: ${PROPINTEL_READER_PASSWORD:-propintel-local-reader}
+      PROPINTEL_WRITER_PASSWORD: ${PROPINTEL_WRITER_PASSWORD:-propintel-local-writer}
+    ports:
+      - "127.0.0.1:${PROPINTEL_DB_PORT:-55432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./sql/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "propintel_admin", "-d", "propintel"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+volumes:
+  db-data:

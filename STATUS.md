@@ -1,0 +1,23 @@
+# PropIntel status
+
+## PI01 — Revision foundation
+
+Owner authorized PI01 on `feat/pi-foundation`. Implemented and locally verified on December 3, 2026. The files are in a separate local repository on the named branch. No commit or remote push was made.
+
+The targeted search inspected 111 ZIP inventories in Desktop, Downloads, and Documents/Codex, plus available portfolio folders, source names and Git configurations. The three ZIPs with PropIntel entries contained Markdown planning material. No executable original MVP or PropIntel Git remote was located. CP1 calls for a clean revision, so implementation proceeded using its approved requirements. See [migration.md](docs/migration.md) for what carries forward and the limits of comparison with the original MVP.
+
+| Local verification | Result |
+| --- | --- |
+| Fresh virtual environment and editable install with development dependencies | Passed. `pip check` reported no broken requirements. |
+| Fresh local Compose database using cached Postgres 17.12 | Healthy. Database published only on `127.0.0.1:55432`. |
+| `python -m pytest -q` against the real database | 9 passed in 1.78 seconds. |
+| HTTP smoke with Uvicorn and database ready | 200 with `{"status":"ready"}`. |
+| Health check after stopping the database | 503 with `{"status":"not_ready"}`. The local volume was retained. |
+| Deterministic pull-request job | Configured. Equivalent install, Compose readiness and test commands passed locally. GitHub-hosted CI awaits the first PR. |
+| Existing orchestrator suite with fake providers | 46 passed in 184 seconds using its documented `python -B -m unittest discover -s poc_tests` command. |
+
+Tests exercised the required runtime identities, an explicitly granted analytics view, blocked reads from its backing table, blocked writes and schema changes, append-only traces, denied cross-session reads and writes, and transaction-local scope cleanup. The writer's session context must be bound to a trusted application session when later tasks add trace handling.
+
+Codex built PI01 directly. The workflow uses the verified orchestrator practices of bounded scope, deterministic evidence and separate review and approval records. CP2 and CP3 remain manual independent review gates. Each needs evidence for the exact candidate and separate owner authorization for the next transition.
+
+**Next task:** PI02 on `feat/pi-synthetic-data`. Implement 24 fictional communities across six months, explicit fact grain and date keys, validated relationships and an idempotent seed. Add an independently hand-calculated miniature fixture for deterministic tests and subsequent evaluation. No missing MVP dependency blocks PI02.

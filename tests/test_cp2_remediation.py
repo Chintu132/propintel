@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.metrics import MetricReader, evidence_id
-from app.model_client import ModelTurn
+from app.model_client import FunctionCall, ModelTurn
 from eval.score import load_cases
 from test_agent import ScriptedModel, grounded, pinned_client, tool
 
@@ -231,6 +231,39 @@ def test_validated_single_property_binds_an_unscoped_or_parent_region_proposal(
     else:
         assert result["reason"] == "scope_mismatch"
         assert not any(kind == "tool" for kind, _ in steps)
+
+
+def test_standard_make_ready_reconstructs_invalid_arguments_from_the_request(miniature, settings):
+    result, _ = answer(miniature, settings, QUESTIONS["make-a"], [
+        tool("one", "get_make_ready", {"property_id": "Property A"}),
+    ])
+    assert result["status"] == "answered"
+    assert result["evidence"][0]["filters"] == DAY | {"region": None, "property_id": "a"}
+
+
+@pytest.mark.parametrize("question", [
+    "Give open vacant-unit count for property a and property b on 2026-06-30.",
+    "Give open vacant-unit count for property a within Inland on 2026-06-30.",
+    "Give open vacant-unit count for property a within Harbor on 2026-06-30.",
+])
+def test_make_ready_reconstruction_cannot_bypass_request_validation(miniature, settings, question):
+    result, steps = answer(miniature, settings, question, [
+        tool("one", "get_make_ready", {"property_id": "Property A"}),
+    ])
+    assert result["status"] == "insufficient_data"
+    assert not any(kind == "tool" for kind, _ in steps)
+
+
+@pytest.mark.parametrize("arguments", [
+    "[" * 1024,
+    '{"property_id":"Property A","sql":"SELECT 1"}',
+])
+def test_make_ready_reconstruction_rejects_malformed_json_and_unknown_fields(miniature, settings, arguments):
+    result, steps = answer(miniature, settings, QUESTIONS["make-a"], [
+        FunctionCall("one", "get_make_ready", arguments),
+    ])
+    assert result["reason"] == "invalid_tool_arguments"
+    assert not any(kind == "tool" for kind, _ in steps)
 
 
 def test_review_omitted_tool_window_does_not_drop_two_weeks(miniature, settings):

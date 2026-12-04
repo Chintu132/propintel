@@ -1,103 +1,109 @@
+"""Load the synthetic Northwind Residential portfolio into PostgreSQL.
 
-"""Load only the bundled synthetic datasets into the local development database."""
+Run `python -m data.seed --reset-demo`. It rebuilds the analytics schema contents and
+reloads the data, so it is safe to run again. It never creates or changes roles, and it
+leaves the roles and their grants alone.
+
+Set PROPINTEL_ADMIN_DSN to use a full connection string (for a hosted database).
+Without it the local development database is used.
+"""
 import argparse
-from datetime import date
-from hashlib import sha256
-import json
 import os
+import sys
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 
-from data.generate import TABLES, generate
+from app.config import dsn_from_env
+from data.generate import IDENTITY, TABLES, fingerprint, generate
 
 ROOT = Path(__file__).resolve().parents[1]
-MINI = ROOT / "tests" / "fixtures" / "mini.json"
-# Columns indexed from zero containing ISO calendar dates in the miniature fixture.
-DATES = {
-    "dim_lease": (2, 3), "property_snapshot": (1,), "fact_unit_status_daily": (2, 4),
-    "receivable_charge": (2, 3), "receivable_application": (2,),
-    "fact_lease_expiry": (2,), "fact_make_ready": (2, 3, 4),
-}
 
 
-def mini_rows():
-    tables = json.loads(MINI.read_text(encoding="utf-8"))
-    for table, indexes in DATES.items():
-        for row in tables[table]:
-            for index in indexes:
-                if row[index] is not None:
-                    row[index] = date.fromisoformat(row[index])
-    return tables
-
-
-def local_admin():
+def admin_connection():
+    # PROPINTEL_DB_NAME, when set, points this at a different database on the same server.
+    dsn = dsn_from_env("PROPINTEL_ADMIN_DSN")
+    if dsn:
+        return psycopg.connect(dsn, connect_timeout=15)
     return psycopg.connect(
         host="127.0.0.1", hostaddr="127.0.0.1",
         port=int(os.getenv("PROPINTEL_DB_PORT", "55432")),
         dbname="propintel", user="propintel_admin",
         password=os.getenv("PROPINTEL_ADMIN_PASSWORD", "propintel-local-admin"),
-        connect_timeout=3, options="-c statement_timeout=60000",
+        connect_timeout=3,
     )
 
 
-def seed(connection, dataset):
-    if dataset not in ("demo-v1", "mini-v1"):
-        raise ValueError("Unknown fixture")
-    rows = generate() if dataset == "demo-v1" else mini_rows()
+def run_file(connection, name):
+    connection.execute((ROOT / "sql" / name).read_text(encoding="utf-8"))
+
+
+def seed(connection, tables=None):
+    """Rebuild the analytics tables and views, then load the data."""
+    tables = tables or generate()
     with connection.transaction():
+        connection.execute("SET LOCAL statement_timeout = '300s'")
         connection.execute("SELECT pg_advisory_xact_lock(260102)")
-        connection.execute((ROOT / "sql" / "002_property_facts.sql").read_text(encoding="utf-8"))
-        existing = connection.execute("SELECT identity FROM analytics.dataset").fetchone()
-        if existing and existing != (dataset,):
-            raise ValueError("Fixture identity differs. Use a separate local database for each fixture.")
-        connection.execute(sql.SQL("TRUNCATE {}").format(sql.SQL(", ").join(
-            sql.Identifier("analytics", table)
-            for table in (*TABLES, "fact_receivable_snapshot", "dataset")
-        )))
+        run_file(connection, "002_schema.sql")
         for table in TABLES:
             with connection.cursor().copy(
                 sql.SQL("COPY {} FROM STDIN").format(sql.Identifier("analytics", table))
             ) as writer:
-                for row in rows[table]:
+                for row in tables[table]:
                     writer.write_row(row)
-        connection.execute("""
-            INSERT INTO analytics.fact_receivable_snapshot
-                (charge_id, as_of, due_cents, paid_cents, credit_cents)
-            SELECT c.charge_id, s.as_of, c.cents,
-                coalesce(sum(a.cents) FILTER (WHERE a.kind = 'payment'), 0),
-                coalesce(sum(a.cents) FILTER (WHERE a.kind = 'credit'), 0)
-            FROM analytics.receivable_charge c
-            JOIN analytics.dim_lease l USING (lease_id)
-            JOIN analytics.dim_unit u USING (unit_id)
-            JOIN analytics.property_snapshot s
-                ON s.property_id = u.property_id AND s.as_of >= c.due_on
-            LEFT JOIN analytics.receivable_application a
-                ON a.charge_id = c.charge_id AND a.applied_on BETWEEN c.posted_on AND s.as_of
-            GROUP BY c.charge_id, s.as_of
-        """)
-        fingerprint = sha256(MINI.read_text(encoding="utf-8").encode()).hexdigest() if dataset == "mini-v1" else None
         connection.execute(
-            "INSERT INTO analytics.dataset (identity, fixture_sha256) VALUES (%s, %s)",
-            (dataset, fingerprint),
+            "INSERT INTO analytics.dataset (identity, fingerprint) VALUES (%s, %s)",
+            (IDENTITY, fingerprint(tables)),
         )
-        for filename in ("003_semantic_views.sql", "004_trace_details.sql"):
-            migration = ROOT / "sql" / filename
-            if migration.exists():
-                connection.execute(migration.read_text(encoding="utf-8"))
+        run_file(connection, "003_semantic_views.sql")
+        run_file(connection, "005_ai_budget.sql")
+    connection.execute("ANALYZE")
+
+
+def create_database(base_dsn, name):
+    """Make a fresh database next to the current one, with the same logins and grants as sql/001.
+
+    The current database is only used to run CREATE DATABASE; nothing in it is changed.
+    """
+    base = psycopg.conninfo.conninfo_to_dict(base_dsn)
+    if base.get("dbname") == name:
+        sys.exit(f"Refusing: {name} is the database the current release uses.")
+    with psycopg.connect(base_dsn, connect_timeout=15, autocommit=True) as conn:
+        roles = {r for (r,) in conn.execute(
+            "SELECT rolname FROM pg_roles WHERE rolname IN ('propintel_reader', 'propintel_writer')")}
+        if roles != {"propintel_reader", "propintel_writer"}:
+            sys.exit("Refusing: the propintel_reader and propintel_writer logins don't exist on this server.")
+        exists = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+        if not exists:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            print(f"Created database {name}")
+    target = psycopg.conninfo.make_conninfo(**{**base, "dbname": name})
+    with psycopg.connect(target, connect_timeout=15) as conn:
+        db = sql.Identifier(name)
+        conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(db))
+        conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO propintel_reader, propintel_writer").format(db))
+        conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
+        conn.execute("CREATE SCHEMA IF NOT EXISTS analytics")
+        conn.execute("GRANT USAGE ON SCHEMA analytics TO propintel_reader")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--reset-demo", action="store_true")
-    mode.add_argument("--reset-mini", action="store_true")
+    parser.add_argument("--reset-demo", action="store_true", required=True)
+    parser.add_argument("--create-database", action="store_true",
+                        help="Create the database named by PROPINTEL_DB_NAME next to the one in "
+                             "PROPINTEL_ADMIN_DSN (if missing), then load the data into it.")
     args = parser.parse_args()
-    dataset = "demo-v1" if args.reset_demo else "mini-v1"
-    with local_admin() as connection:
-        seed(connection, dataset)
-    print(f"Loaded synthetic dataset {dataset}")
+    if args.create_database:
+        name = os.getenv("PROPINTEL_DB_NAME", "").strip()
+        base_dsn = os.getenv("PROPINTEL_ADMIN_DSN", "")
+        if not name or not base_dsn:
+            sys.exit("--create-database needs PROPINTEL_ADMIN_DSN and PROPINTEL_DB_NAME.")
+        create_database(base_dsn, name)
+    with admin_connection() as connection:
+        seed(connection)
+    print(f"Loaded synthetic dataset {IDENTITY}")
 
 
 if __name__ == "__main__":

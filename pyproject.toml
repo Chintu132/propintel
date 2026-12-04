@@ -16,12 +16,14 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==8.4.2"]
+ui = ["playwright>=1.49"]
 
 [tool.setuptools]
 packages = ["app"]
 
 [tool.setuptools.package-data]
-app = ["static/*", "recordings.json"]
+app = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

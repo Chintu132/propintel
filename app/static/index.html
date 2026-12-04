@@ -3,71 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10271f">
-  <title>PropIntel · Portfolio overview</title>
-  <link rel="stylesheet" href="../static/styles.css">
-  <script defer src="../static/app.js"></script>
+  <meta name="theme-color" content="#0f3d38">
+  <meta name="description" content="PropIntel: multifamily operations intelligence on a synthetic portfolio.">
+  <title>PropIntel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f5c55'/%3E%3Cpath d='M9 24V8h8a5 5 0 010 10h-4' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/chart.umd.js" defer></script>
+  <script type="module" src="/static/main.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="masthead">
-    <div class="shell header-inner">
-      <a class="wordmark" href="#main"><span class="logo" aria-hidden="true">P</span>PropIntel</a>
-      <span class="top-label">Property operations intelligence</span>
-      <span class="badge" id="dashboard-source">Offline worksheet</span>
+  <header class="masthead no-print">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="#/portfolio" aria-label="PropIntel home">
+        <span class="logo" aria-hidden="true">P</span>
+        <span><strong>PropIntel</strong><span class="tagline">Multifamily operations intelligence</span></span>
+      </a>
+      <span class="badge synthetic" title="All data in this demo is generated and fictional">Synthetic data</span>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#/portfolio" data-route="portfolio">Portfolio</a>
+        <a href="#/property/cedar-commons" data-route="property">Community</a>
+        <a href="#/ask" data-route="ask">Ask</a>
+        <a href="#/report" data-route="report">Report</a>
+      </nav>
     </div>
   </header>
-
-  <main class="shell" id="main">
-    <section class="hero" aria-labelledby="overview">
-      <div>
-        <p class="eyebrow">Operations workspace</p>
-        <h1 id="overview">Portfolio overview</h1>
-        <p>Track property performance and inspect the evidence behind each metric.</p>
-      </div>
-      <form id="filters" aria-label="Dashboard filters">
-        <label>Reporting date<input id="as-of" type="date" required value="2026-06-30"></label>
-        <label>Region<select id="region"></select></label>
-        <label>Community<select id="property"></select></label>
-        <button class="primary" type="submit">Apply filters</button>
-      </form>
-    </section>
-
-    <section class="snapshot" aria-labelledby="snapshot-heading">
-      <div class="section-heading">
-        <h2 id="snapshot-heading">Operating snapshot</h2>
-        <p id="dashboard-status" role="status"></p>
-      </div>
-      <div id="cards" class="cards"></div>
-    </section>
-
-    <section class="workspace" aria-labelledby="workspace-heading">
-      <div class="question-panel">
-        <p class="eyebrow">Question workspace</p>
-        <h2 id="workspace-heading">Ask PropIntel</h2>
-        <fieldset class="modes">
-          <legend>Answer mode</legend>
-          <label><input type="radio" name="mode" value="worksheet" checked><span>Worksheet</span></label>
-          <label><input type="radio" name="mode" value="recorded"><span>Recordings</span></label>
-          <label><input type="radio" name="mode" value="live"><span>Live</span></label>
-        </fieldset>
-        <p id="mode-description"></p>
-        <div id="examples" class="examples"></div>
-        <form id="question-form" hidden>
-          <label for="question">Your question</label>
-          <textarea id="question" maxlength="400" rows="3" required placeholder="Ask about a metric, scope, and reporting date"></textarea>
-          <button class="primary" id="ask-button" type="submit">Run live question</button>
-        </form>
-      </div>
-      <div class="answer-panel">
-        <p class="eyebrow">Answer &amp; evidence</p>
-        <h2 id="answer-title">Inspect a result</h2>
-        <p id="answer-status" role="status">Choose an example to see its values and evidence.</p>
-        <div id="answer"></div>
-      </div>
-    </section>
-    <footer>Synthetic data for demonstration</footer>
-    <noscript>Enable JavaScript to use the portfolio demo.</noscript>
-  </main>
+  <main class="shell" id="main" tabindex="-1"></main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span>Designed &amp; Developed by Laxmiprasad Nalgonda</span>
+      <a href="https://github.com/Chintu132/propintel" rel="noopener">GitHub</a>
+      <span class="muted">Northwind Residential is a fictional portfolio with synthetic data.</span>
+    </div>
+  </footer>
+  <noscript><p class="shell">PropIntel needs JavaScript to show the dashboard.</p></noscript>
 </body>
 </html>

@@ -1,41 +1,42 @@
 # PropIntel architecture
 
-PropIntel connects property operations questions to reproducible PostgreSQL metrics over synthetic data.
+PropIntel turns property operations questions into reproducible PostgreSQL metrics over synthetic data.
 
 ```mermaid
 flowchart LR
-    Seed[Synthetic data generator] --> Data[(PostgreSQL facts and dimensions)]
-    Data --> Views[Read-only metric views]
-    UI[Dashboard and question workspace] --> API[FastAPI]
-    API --> Tools[Four typed metric tools]
-    Tools --> Views
-    Tools --> Evidence[Validated evidence]
-    Evidence --> UI
-    API --> Traces[(Session-scoped traces)]
-    Recorded[Recorded evaluations] --> API
+    Gen[Synthetic data generator] --> Facts[(Facts and dimensions)]
+    Facts --> Views[Read-only views at property x month grain]
+    Views --> Analytics[Analytics functions]
+    Analytics --> API[FastAPI]
+    API --> UI[Browser]
+    API --> App[(App tables: AI budget and answered turns)]
 ```
 
-The dashboard sends a reporting date and optional region and property filters to the same metric tools used by the question endpoint. Parameterized queries run through a read-only database role. A separate role appends session-scoped traces. Responses carry metric values, units, filters, and stable evidence IDs. Missing snapshots remain visible as unknown.
+All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate writer role can reach only the `app` schema (the AI budget, per-session question counts and answered turns); it cannot read the analytics views.
 
-When a model is configured for local use, the question endpoint validates tool requests and checks each numerical claim against returned evidence. The public demonstration pairs an SQL dashboard with recorded questions. The recordings identify their run and the separate miniature evaluation fixture.
+Every result holds its rows, the definitions of the metrics used, the dataset identity and an evidence id. The evidence id is a hash of the function name, the validated arguments, the dataset and the rows, so the same question on the same data always gives the same id.
 
 ## Metrics
 
+The metric registry defines each metric's id, label, unit (percent, dollars, count or days), direction, definition, numerator and denominator. The view `analytics.property_month` holds additive components for each community and month, so any roll-up is `sum(numerator) / sum(denominator)`. Examples:
+
 | Metric | Rule |
 | --- | --- |
-| Occupancy | Occupied rentable units divided by rentable units |
-| Delinquency | Unpaid amounts due on the reporting date after posted payments and credits |
-| Renewals | Renewed leases among eligible, noncancelled expirations in the requested forward window |
-| Make-ready | Vacant units with open work and their average time since vacancy. Completed cycles are reported separately. |
+| Occupancy | Occupied units, including units on notice, divided by rentable units |
+| Delinquency | Unpaid balance at month end (current and former residents) divided by rent charged that month. `current_resident_delinquency_pct` and `former_resident_balance` split it |
+| Leased | Occupied units not on notice, plus units already leased to the next resident (including pre-leased units on notice), divided by rentable units |
+| Renewal conversion | Renewals divided by expiring leases whose outcome is known |
+| Average turn time | Days from move-out to ready, summed, divided by make-readies completed |
 
-Rates use a null result when the denominator is zero. The [data dictionary](docs/data-dictionary.md) defines table grain and fixture setup.
+Averages and rates that rest on a count (turn time, renewal conversion, renewal increase, service request time, new-lease rent) return that count as `n` in each row, and list the metric under `low_sample` when the count is too small to trust (for example, fewer than 3 make-readies completed). Trailing metrics such as the 3-month renewal conversion have no single value over a date range, so a ranged `metrics` call needs `by_month` (or one month).
+
+Rates are empty when the denominator is zero. The [data dictionary](docs/data-dictionary.md) lists the tables and views.
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
-| `app/` | API, metric tools, evidence validation, and browser interface |
-| `data/`, `sql/` | Synthetic data, schema, roles, and read-only views |
-| `eval/` | Question set, expected answers, scoring and evidence checks |
-| `tests/` | Database, application, safety and dashboard tests |
-| `.github/workflows/` | Deterministic tests and protected evaluation checks |
+| `app/` | API, analytics functions, AI budget and recorded answers |
+| `data/`, `sql/` | Synthetic data generator, loader, schema, roles and read-only views |
+| `tests/` | Generator, data realism, analytics, API and permission tests |
+| `.github/workflows/` | Test workflow |

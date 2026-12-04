@@ -1,28 +1,27 @@
 from contextlib import closing
 import os
-from pathlib import Path
-from uuid import uuid4
 
 import psycopg
-from psycopg import sql
 import pytest
 
+from app.analytics import Analytics
 from app.config import Settings
+from data import generate as gen
 from data.seed import seed
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def local_database():
     return {
         "host": "127.0.0.1",
         "port": int(os.getenv("PROPINTEL_DB_PORT", "55432")),
         "dbname": "propintel",
         "connect_timeout": 3,
-        "options": "-c statement_timeout=3000",
+        "options": "-c statement_timeout=30000",
     }
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def settings(local_database):
     def dsn(role, default):
         return psycopg.conninfo.make_conninfo(
@@ -37,13 +36,16 @@ def settings(local_database):
     )
 
 
+def _admin_dsn(local_database):
+    return psycopg.conninfo.make_conninfo(
+        **local_database, user="propintel_admin",
+        password=os.getenv("PROPINTEL_ADMIN_PASSWORD", "propintel-local-admin"),
+    )
+
+
 @pytest.fixture
 def admin(local_database):
-    with closing(psycopg.connect(
-        **local_database,
-        user="propintel_admin",
-        password=os.getenv("PROPINTEL_ADMIN_PASSWORD", "propintel-local-admin"),
-    )) as connection:
+    with closing(psycopg.connect(_admin_dsn(local_database))) as connection:
         yield connection
 
 
@@ -53,28 +55,65 @@ def writer(settings):
         yield connection
 
 
+@pytest.fixture(scope="session")
+def tables():
+    """The generated data, built once for the whole run."""
+    return gen.generate()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def demo_data(local_database, tables):
+    """Make sure the local database holds the current demo data."""
+    with closing(psycopg.connect(_admin_dsn(local_database))) as connection:
+        try:
+            current = connection.execute("SELECT identity, fingerprint FROM analytics.dataset").fetchone()
+        except psycopg.Error:
+            current = None
+        connection.rollback()
+        if current != (gen.IDENTITY, gen.fingerprint(tables)):
+            seed(connection, tables)
+    return tables
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ai_schema(local_database, demo_data):
+    """Make sure the AI tables exist (the script is safe to run again)."""
+    from data.seed import ROOT
+    with closing(psycopg.connect(_admin_dsn(local_database))) as connection:
+        connection.execute((ROOT / "sql" / "005_ai_budget.sql").read_text(encoding="utf-8"))
+        connection.commit()
+
+
+@pytest.fixture(scope="session")
+def analytics(settings):
+    return Analytics(settings.reader_dsn)
+
+
+# ---- helpers for the AI tests: a fixed clock far from real dates, and cleanup of what a test wrote
+
 @pytest.fixture
-def miniature(admin, local_database, settings):
-    name = "pi_test_" + uuid4().hex
-    database = sql.Identifier(name)
-    admin.autocommit = True
-    admin.execute(sql.SQL("CREATE DATABASE {}").format(database))
-    try:
-        admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
-        admin.execute(sql.SQL(
-            "GRANT CONNECT ON DATABASE {} TO propintel_reader, propintel_writer"
-        ).format(database))
-        with psycopg.connect(
-            **(local_database | {"dbname": name, "options": "-c statement_timeout=60000"}),
-            user="propintel_admin",
-            password=os.getenv("PROPINTEL_ADMIN_PASSWORD", "propintel-local-admin"),
-        ) as connection:
-            foundation = (Path(__file__).resolve().parents[1] / "sql" / "001_schema.sql").read_text()
-            marker = "CREATE SCHEMA analytics;"
-            database_setup = marker + foundation.split(marker, 1)[1].rsplit("COMMIT;", 1)[0]
-            connection.execute(database_setup)
-            seed(connection, "mini-v1")
-            connection.commit()
-            yield connection, psycopg.conninfo.make_conninfo(settings.reader_dsn, dbname=name)
-    finally:
-        admin.execute(sql.SQL("DROP DATABASE {}").format(database))
+def clock():
+    """A mutable UTC clock. Test budgets use 2031 so they never touch real rows."""
+    from datetime import datetime, timezone
+
+    class Clock:
+        now = datetime(2031, 3, 15, 12, 0, tzinfo=timezone.utc)
+
+        def __call__(self):
+            return self.now
+
+    return Clock()
+
+
+@pytest.fixture
+def ai_clean(local_database):
+    """Delete the AI rows a test created (budget rows dated 2031 or later, and turns written during the test)."""
+    with closing(psycopg.connect(_admin_dsn(local_database))) as connection:
+        started = connection.execute("SELECT now()").fetchone()[0]
+        yield
+        connection.rollback()
+        connection.execute("DELETE FROM app.ai_budget WHERE period_start >= '2031-01-01'")
+        connection.execute("DELETE FROM app.ai_reservations WHERE day >= '2031-01-01'")
+        connection.execute("DELETE FROM app.ai_session_usage WHERE day >= '2031-01-01'")
+        connection.execute("DELETE FROM app.ai_turns WHERE created_at >= %s", (started,))
+        connection.commit()

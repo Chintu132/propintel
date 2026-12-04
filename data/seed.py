@@ -77,9 +77,10 @@ def seed(connection, dataset):
             GROUP BY c.charge_id, s.as_of
         """)
         connection.execute("INSERT INTO analytics.dataset (identity) VALUES (%s)", (dataset,))
-        semantic_sql = ROOT / "sql" / "003_semantic_views.sql"
-        if semantic_sql.exists():
-            connection.execute(semantic_sql.read_text(encoding="utf-8"))
+        for filename in ("003_semantic_views.sql", "004_trace_details.sql"):
+            migration = ROOT / "sql" / filename
+            if migration.exists():
+                connection.execute(migration.read_text(encoding="utf-8"))
 
 
 def main():

@@ -1,5 +1,6 @@
 from contextlib import closing
 import os
+from pathlib import Path
 from uuid import uuid4
 
 import psycopg
@@ -60,14 +61,18 @@ def miniature(admin, local_database, settings):
     admin.execute(sql.SQL("CREATE DATABASE {}").format(database))
     try:
         admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
-        admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO propintel_reader").format(database))
+        admin.execute(sql.SQL(
+            "GRANT CONNECT ON DATABASE {} TO propintel_reader, propintel_writer"
+        ).format(database))
         with psycopg.connect(
             **(local_database | {"dbname": name, "options": "-c statement_timeout=60000"}),
             user="propintel_admin",
             password=os.getenv("PROPINTEL_ADMIN_PASSWORD", "propintel-local-admin"),
         ) as connection:
-            connection.execute("CREATE SCHEMA analytics")
-            connection.execute("GRANT USAGE ON SCHEMA analytics TO propintel_reader")
+            foundation = (Path(__file__).resolve().parents[1] / "sql" / "001_schema.sql").read_text()
+            marker = "CREATE SCHEMA analytics;"
+            database_setup = marker + foundation.split(marker, 1)[1].rsplit("COMMIT;", 1)[0]
+            connection.execute(database_setup)
             seed(connection, "mini-v1")
             connection.commit()
             yield connection, psycopg.conninfo.make_conninfo(settings.reader_dsn, dbname=name)

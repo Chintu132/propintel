@@ -9,10 +9,10 @@ flowchart LR
     Views --> Analytics[Analytics functions]
     Analytics --> API[FastAPI]
     API --> UI[Browser]
-    API --> Traces[(Session-scoped traces)]
+    API --> App[(App tables: AI budget and answered turns)]
 ```
 
-All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate role appends session-scoped traces.
+All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate writer role can reach only the `app` schema (the AI budget, per-session question counts and answered turns); it cannot read the analytics views.
 
 Every result holds its rows, the definitions of the metrics used, the dataset identity and an evidence id. The evidence id is a hash of the function name, the validated arguments, the dataset and the rows, so the same question on the same data always gives the same id.
 
@@ -23,9 +23,12 @@ The metric registry defines each metric's id, label, unit (percent, dollars, cou
 | Metric | Rule |
 | --- | --- |
 | Occupancy | Occupied units, including units on notice, divided by rentable units |
-| Delinquency | Unpaid resident balance at month end divided by rent charged that month |
+| Delinquency | Unpaid balance at month end (current and former residents) divided by rent charged that month. `current_resident_delinquency_pct` and `former_resident_balance` split it |
+| Leased | Occupied units not on notice, plus units already leased to the next resident (including pre-leased units on notice), divided by rentable units |
 | Renewal conversion | Renewals divided by expiring leases whose outcome is known |
 | Average turn time | Days from move-out to ready, summed, divided by make-readies completed |
+
+Averages and rates that rest on a count (turn time, renewal conversion, renewal increase, service request time, new-lease rent) return that count as `n` in each row, and list the metric under `low_sample` when the count is too small to trust (for example, fewer than 3 make-readies completed). Trailing metrics such as the 3-month renewal conversion have no single value over a date range, so a ranged `metrics` call needs `by_month` (or one month).
 
 Rates are empty when the denominator is zero. The [data dictionary](docs/data-dictionary.md) lists the tables and views.
 
@@ -33,7 +36,7 @@ Rates are empty when the denominator is zero. The [data dictionary](docs/data-di
 
 | Path | Contents |
 | --- | --- |
-| `app/` | API, analytics functions, trace storage |
+| `app/` | API, analytics functions, AI budget and recorded answers |
 | `data/`, `sql/` | Synthetic data generator, loader, schema, roles and read-only views |
 | `tests/` | Generator, data realism, analytics, API and permission tests |
 | `.github/workflows/` | Test workflow |

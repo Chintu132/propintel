@@ -13,9 +13,11 @@ import random
 IDENTITY = "northwind-v2"
 SEED = 20260630
 # Re-roll value per community (all zero except where a planted story needed a different roll).
-SALTS = {"harbor-point": 9, "cedar-commons": 7, "willow-creek-flats": 4, "summit-view": 8, "sandpiper-cove": 1}
+SALTS = {"pecan-grove": 1, "harbor-point": 14, "cedar-commons": 7, "willow-creek-flats": 4, "summit-view": 113, "sandpiper-cove": 1}
 
 HORIZON = date(2026, 6, 30)  # last day of data
+PRELEASE_MOVE_IN_DAYS = 40  # days after the unit is ready that a pre-leasing resident moves in, at most
+PRELEASE_SPEED = 0.4  # a unit on notice is leased in about 40% of the usual wait
 SIM_START = date(2025, 1, 1)
 
 
@@ -130,20 +132,32 @@ class Property:
         m = 1.0
         if self.slug == "summit-view":
             if d >= date(2026, 4, 1):
-                m = 0.22  # heavy concessions fill the building
+                t = min(1.0, (d - date(2026, 4, 1)).days / 75)
+                m = 1.6 + (0.25 - 1.6) * t  # heavy concessions fill the building over about 2 to 3 months
             elif d >= date(2025, 10, 1):
                 m = 2.2  # soft leasing before the specials
         if self.slug == "willow-creek-flats" and d >= date(2026, 2, 1):
             m = 1.5  # asking rents above what the market accepts
         return m
 
+    def prelease_share(self, d):
+        """Share of move-out notices that get a signed lease for the next resident before the move-out."""
+        p = 0.74 + 0.2 * self.q
+        if self.slug == "willow-creek-flats" and d >= date(2026, 2, 1):
+            p -= 0.5  # asking rents above the market scare off prospects
+        if self.slug == "summit-view" and date(2025, 10, 1) <= d < date(2026, 4, 1):
+            p -= 0.45  # soft demand before the specials
+        if self.slug == "cedar-commons" and d >= date(2026, 3, 1):
+            p -= 0.5  # prospects do not sign for units that will not be ready
+        return min(0.97, max(0.1, p))
+
     def turn_days(self, d):
         """Days to make a vacated unit ready."""
         r = self.rng
         if self.slug == "cedar-commons" and d >= date(2026, 3, 1):
             ramp = min(1.0, (d - date(2026, 3, 1)).days / 21)
-            if r.random() < 0.6 * ramp:
-                return r.randint(90, 200)  # stuck waiting on a vendor
+            if r.random() < 0.85 * ramp:
+                return r.randint(50, 75)  # stuck waiting on a vendor, but not for ever
             return lognormal_days(r, self.turn + 10 * ramp, 0.5)
         return lognormal_days(r, self.turn, 0.32)
 
@@ -167,7 +181,7 @@ class Property:
         """Concession dollars on a new lease."""
         r = self.rng
         if self.slug == "summit-view" and signed_on >= date(2026, 4, 1):
-            return round(rent * r.uniform(0.9, 1.0)) if r.random() < 0.95 else 0
+            return round(rent * r.uniform(0.92, 1.0))
         odds = self.concession_odds * (1.8 if signed_on.month in (12, 1, 2) else 0.7 if signed_on.month in (5, 6, 7) else 1.0)
         if r.random() < odds:
             return round(rent * r.uniform(0.2, 0.7))
@@ -229,24 +243,26 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
         leases.append(row)
         return row
 
-    def gap_sign(day_from):
-        """Day a lease is signed. Daily leasing speed follows the season; the wait is steadier than a coin flip."""
+    def gap_sign(day_from, speed=1.0):
+        """Day a lease is signed. Daily leasing speed follows the season; the wait is steadier than a coin flip.
+        speed below 1 means a shorter wait (a unit that is about to be vacated and is already being shown)."""
         need = r.gammavariate(3, 1 / 3)  # mean 1
         used = 0.0
         d = day_from
         while d <= HORIZON:
-            used += 1.0 / prop.gap_mean(d)
+            used += 1.0 / (prop.gap_mean(d) * speed)
             if used >= need:
                 return d
             d += timedelta(days=1)
         return None
 
-    def vacancy(unit_id, vacated):
-        """Run a vacancy from the vacated day. Returns the new lease row or None."""
+    def vacancy(unit_id, vacated, renovate, pre_signed=None):
+        """Run a vacancy from the vacated day. pre_signed is the day the next lease was signed, when that
+        happened before the move-out. Returns the new lease row or None."""
         utype, premium = unit_meta[unit_id]
         seg = segments[unit_id]
         cursor = vacated
-        if r.random() < prop.reno:
+        if renovate:
             down_days = r.randint(45, 140)
             seg.append((cursor, "down", None))
             cursor = cursor + timedelta(days=down_days)
@@ -254,16 +270,23 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
         else:
             days = prop.turn_days(vacated)
             ready = vacated + timedelta(days=days)
-            make_ready.append([unit_id, prop.slug, vacated, ready if ready <= HORIZON else None])
+            if vacated <= HORIZON:
+                make_ready.append([unit_id, prop.slug, vacated, ready if ready <= HORIZON else None])
             seg.append((cursor, "vacant_not_ready", None))
-        if ready > HORIZON:
-            return None
-        pre = r.randint(0, 14) if r.random() < 0.5 else 0
-        signed = gap_sign(max(vacated, ready - timedelta(days=pre)))
-        if signed is None:
-            seg.append((ready, "vacant_ready", None))
-            return None
-        move_in = max(ready, signed + timedelta(days=r.randint(3, 14)))
+        if pre_signed is not None:
+            signed = pre_signed
+        else:
+            if ready > HORIZON:
+                return None
+            pre = r.randint(0, 14) if r.random() < 0.5 else 0
+            signed = gap_sign(max(vacated, ready - timedelta(days=pre)))
+            if signed is None:
+                seg.append((ready, "vacant_ready", None))
+                return None
+        if pre_signed is not None:
+            move_in = ready + timedelta(days=r.randint(0, PRELEASE_MOVE_IN_DAYS))  # the new resident picks a date
+        else:
+            move_in = max(ready, signed + timedelta(days=r.randint(3, 14)))
         if signed > ready:
             seg.append((ready, "vacant_ready", None))
         seg.append((max(signed, vacated), "vacant_leased", None))
@@ -293,14 +316,24 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
                 lease = nxt
                 continue
             notice = end - timedelta(days=r.randint(30, 60))
+            renovate = r.random() < prop.reno
+            pre_signed = None
             if notice <= HORIZON:  # later notices are not known yet
                 lease[11] = notice
                 lease[12] = end  # move-out day
+                shown_from = max(notice, start)
                 if notice >= start:
                     seg.append((notice, "occupied_notice", rent))
+                if not renovate and r.random() < prop.prelease_share(notice):
+                    got = gap_sign(shown_from, PRELEASE_SPEED)
+                    if got is not None and got < end:
+                        pre_signed = got
+                        seg.append((got, "occupied_notice_leased", rent))
             if end > HORIZON:
+                if pre_signed is not None:
+                    vacancy(unit_id, end, False, pre_signed)  # a lease signed now that starts after the data ends
                 return
-            nxt = vacancy(unit_id, end)
+            nxt = vacancy(unit_id, end, renovate, pre_signed)
             if nxt is None:
                 return
             lease = nxt
@@ -341,7 +374,7 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
             run_lease(unit_id, lease)
         else:
             vacated = SIM_START - timedelta(days=r.randint(1, 30))
-            nxt = vacancy(unit_id, vacated)
+            nxt = vacancy(unit_id, vacated, r.random() < prop.reno)
             if nxt:
                 run_lease(unit_id, nxt)
 
@@ -364,7 +397,7 @@ def simulate_property(prop, unit_start, lease_start, wo_start):
     orders = []
     occupied_by_month = {}
     for row in unit_months:
-        if row[3] in ("occupied", "occupied_notice"):
+        if row[3] in ("occupied", "occupied_notice", "occupied_notice_leased"):
             occupied_by_month[row[1]] = occupied_by_month.get(row[1], 0) + 1
     wo = wo_start
     for d in MONTH_ENDS:
@@ -427,6 +460,7 @@ def build_ledger(prop, leases, lease_start):
                     break
             buckets = [0.0, buckets[0], buckets[1], buckets[2] + buckets[3]]  # age the balances
             charged = collected = 0.0
+            former = not occupying
             if occupying:
                 charged = float(rent)
                 if first:
@@ -451,7 +485,7 @@ def build_ledger(prop, leases, lease_start):
             closing[lid] = list(buckets)
             if d >= MONTH_ENDS[0]:
                 out.append([lid, d, prop.slug, round(charged, 2), round(collected, 2)]
-                           + [round(b, 2) for b in buckets])
+                           + [round(b, 2) for b in buckets] + [former])
     return out
 
 

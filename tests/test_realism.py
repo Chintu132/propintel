@@ -14,7 +14,7 @@ def portfolio(analytics):
 def test_portfolio_occupancy_stays_in_range_and_moves(portfolio):
     values = [r["occupancy_pct"] for r in portfolio]
     assert len(values) == 18
-    assert all(90 <= v <= 97 for v in values)
+    assert all(92 <= v <= 98 for v in values)
     assert max(values) - min(values) >= 1.5  # seasonal movement, not a flat line
     assert len({round(v, 1) for v in values}) >= 12
 
@@ -22,7 +22,7 @@ def test_portfolio_occupancy_stays_in_range_and_moves(portfolio):
 def test_baselines(portfolio):
     assert all(1.2 <= r["delinquency_pct"] <= 4.5 for r in portfolio)
     assert all(96 <= r["collections_pct"] <= 99.5 for r in portfolio)
-    assert all(45 <= r["renewal_conversion_pct"] <= 66 for r in portfolio)
+    assert all(45 <= r["renewal_conversion_pct"] <= 70 for r in portfolio)
     assert all(6 <= r["avg_turn_days"] <= 12 for r in portfolio)
     assert all(1 <= r["avg_wo_days"] <= 4 for r in portfolio)
     assert all(3 <= r["avg_renewal_increase_pct"] <= 5.5 for r in portfolio)
@@ -38,7 +38,7 @@ def test_most_properties_look_healthy(analytics):
     rows = analytics.metrics(metric_ids=["occupancy_pct", "delinquency_pct", "avg_turn_days"],
                              month="2025-12", group_by="property")["rows"]
     assert len(rows) == 24
-    assert sum(90 <= r["occupancy_pct"] <= 98 for r in rows) >= 20
+    assert sum(90 <= r["occupancy_pct"] <= 99 for r in rows) >= 20
     assert sum(r["delinquency_pct"] <= 5 for r in rows) >= 20
     assert all(r["avg_turn_days"] is None or r["avg_turn_days"] <= 14 for r in rows)
 

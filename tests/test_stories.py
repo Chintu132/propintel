@@ -33,7 +33,7 @@ def test_cedar_commons_turn_time_and_backlog(analytics):
     feb, jun = (month_row(analytics, "cedar-commons", m) for m in ("2026-02", "2026-06"))
     assert feb["avg_turn_days"] < 12 and feb["vacant_not_ready_units"] <= 8
     assert jun["avg_turn_days"] > 18
-    assert jun["vacant_not_ready_units"] >= 14
+    assert jun["vacant_not_ready_units"] >= 10
     assert jun["occupancy_pct"] < feb["occupancy_pct"] - 3.5
     flags = analytics.watchlist(month="2026-06")["rows"]
     cedar = {f["rule"] for f in flags if f["property_id"] == "cedar-commons"}

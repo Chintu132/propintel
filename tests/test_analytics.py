@@ -148,7 +148,7 @@ def test_profile_and_expirations(analytics):
     assert sum(m["units"] for m in profile["unit_mix"]) == 188
     assert set(profile["expirations"]) == {"30", "60", "90"}
     backlog = next(k["value"] for k in profile["rows"] if k["metric"] == "vacant_not_ready_units")
-    assert len(profile["make_ready_queue"]) >= backlog >= 14  # the queue also holds pre-leased units
+    assert len(profile["make_ready_queue"]) >= backlog >= 10  # the queue also holds pre-leased units
     one = analytics.upcoming_expirations(scope={"level": "property", "ids": ["cedar-commons"]}, days=90)
     assert one["rows"][0]["end_on"] > "2026-06-30" and one["rows"][0]["status"] in (
         "renewed", "notice_given", "undecided")

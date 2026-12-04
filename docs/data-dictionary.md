@@ -9,8 +9,8 @@
 | dim_region, dim_property, dim_month | Region, community (class A/B/C, year built, units, city), month end |
 | dim_unit | One unit: type (studio, 1BR, 2BR, 3BR), square feet, model flag |
 | fact_lease | One lease: dates, monthly rent, concessions, new or renewal, link to the previous lease, notice and move-out dates |
-| fact_unit_month | One unit and month end: status (occupied, occupied_notice, vacant_leased, vacant_ready, vacant_not_ready, down, model), market rent, in-place rent |
-| fact_ledger_month | One lease and month end: rent charged, collected against that month's charge, and unpaid balance in 0-30, 31-60, 61-90 and 90+ day buckets |
+| fact_unit_month | One unit and month end: status (occupied, occupied_notice, occupied_notice_leased (on notice and already leased to the next resident), vacant_leased, vacant_ready, vacant_not_ready, down, model), market rent, in-place rent |
+| fact_ledger_month | One lease and month end: rent charged, collected against that month's charge, and unpaid balance in 0-30, 31-60, 61-90 and 90+ day buckets, plus a flag for balances left by residents who have moved out (former residents) |
 | fact_make_ready | One vacancy: vacated and ready dates (ready is empty while the unit still waits) |
 | fact_work_order | One service request or make-ready order |
 

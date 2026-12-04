@@ -1,5 +1,7 @@
 -- Synthetic "Northwind Residential" tables. Safe to run again: it rebuilds the analytics schema contents.
--- Roles and the trace schema are not touched here.
+-- Roles are not touched here. The old, unused trace schema is dropped if it is still around.
+DROP SCHEMA IF EXISTS trace CASCADE;
+
 DO $$
 DECLARE
     item record;
@@ -75,7 +77,7 @@ CREATE TABLE analytics.fact_unit_month (
     month_end date NOT NULL REFERENCES analytics.dim_month,
     property_id text NOT NULL REFERENCES analytics.dim_property,
     status text NOT NULL CHECK (status IN (
-        'occupied', 'occupied_notice', 'vacant_leased', 'vacant_ready',
+        'occupied', 'occupied_notice', 'occupied_notice_leased', 'vacant_leased', 'vacant_ready',
         'vacant_not_ready', 'down', 'model')),
     market_rent numeric(9, 2) NOT NULL,
     in_place_rent numeric(9, 2),
@@ -92,6 +94,7 @@ CREATE TABLE analytics.fact_ledger_month (
     balance_31_60 numeric(10, 2) NOT NULL,
     balance_61_90 numeric(10, 2) NOT NULL,
     balance_90_plus numeric(10, 2) NOT NULL,
+    former_resident boolean NOT NULL,  -- true once the resident has moved out and the balance is still open
     PRIMARY KEY (lease_id, month_end)
 );
 

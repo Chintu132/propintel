@@ -60,14 +60,20 @@ METRICS = [
        "Occupied units (including units on notice) divided by rentable units.",
        "ratio", ["occupied_units"], ["rentable_units"], 100),
     _m("leased_pct", "Leased", "pct", True,
-       "Occupied units not on notice, plus vacant units already leased, divided by rentable units.",
-       "ratio", ["occupied_units", "-notice_units", "vacant_leased_units"], ["rentable_units"], 100),
+       "Occupied units not on notice, plus units already leased to the next resident (vacant units and units "
+       "on notice), divided by rentable units. Above physical occupancy when more units are pre-leased than "
+       "are on notice.",
+       "ratio", ["occupied_units", "-notice_units", "notice_leased_units", "vacant_leased_units"],
+       ["rentable_units"], 100),
     _m("total_units", "Total units", "count", None, "All units at the property, including models and down units.",
        "stock", ["total_units"]),
     _m("occupied_units", "Occupied units", "count", True, "Units with a resident, including units on notice.",
        "stock", ["occupied_units"]),
     _m("notice_units", "Units on notice", "count", False, "Occupied units whose resident has given notice.",
        "stock", ["notice_units"]),
+    _m("preleased_units", "Notice units already leased", "count", True,
+       "Units on notice where the next resident has already signed a lease (pre-leased).",
+       "stock", ["notice_leased_units"]),
     _m("vacant_ready_units", "Vacant ready units", "count", False,
        "Vacant units that are ready to rent and not yet leased.", "stock", ["vacant_ready_units"]),
     _m("vacant_not_ready_units", "Vacant not ready units", "count", False,
@@ -77,13 +83,20 @@ METRICS = [
        "Rent collected against the month's charges divided by rent charged that month.",
        "ratio", ["rent_collected"], ["rent_charged"], 100),
     _m("delinquency_pct", "Delinquency", "pct", False,
-       "Unpaid resident balance at month end divided by rent charged that month.",
+       "Total unpaid balance at month end (current and former residents) divided by rent charged that month.",
        "ratio", ["delinquent_balance"], ["rent_charged"], 100),
+    _m("current_resident_delinquency_pct", "Delinquency, current residents", "pct", False,
+       "Unpaid balance of residents still living at the property divided by rent charged that month. "
+       "Excludes balances left by residents who have moved out.",
+       "ratio", ["delinquent_balance", "-former_resident_balance"], ["rent_charged"], 100),
     _m("delinquency_60_plus_pct", "Delinquency over 60 days", "pct", False,
        "Balances 61 or more days old divided by rent charged that month.",
        "ratio", ["balance_61_90", "balance_90_plus"], ["rent_charged"], 100),
     _m("delinquent_balance", "Delinquent balance", "usd", False,
        "Total unpaid resident balance at month end (all aging buckets).", "stock", ["delinquent_balance"]),
+    _m("former_resident_balance", "Former resident balance", "usd", False,
+       "Unpaid balance left by residents who have moved out, still open at month end.",
+       "stock", ["former_resident_balance"]),
     _m("balance_90_plus", "Balance over 90 days", "usd", False,
        "Unpaid resident balance older than 90 days at month end.", "stock", ["balance_90_plus"]),
     _m("avg_in_place_rent", "Average in-place rent", "usd", True,
@@ -97,8 +110,9 @@ METRICS = [
        "divided by new leases.", "ratio", ["sum_new_effective_rent"], ["new_leases"]),
     _m("concessions_total", "Concessions on new leases", "usd", False,
        "Concession dollars given on new leases signed in the period.", "flow", ["sum_new_concessions"]),
-    _m("concession_rate_pct", "Concession rate", "pct", False,
-       "Concession dollars on new leases divided by their monthly rent (100% means about one month free).",
+    _m("concession_rate_pct", "Concessions as % of one month's rent", "pct", False,
+       "Free rent given on new leases, as a percent of one month's rent: 100% means about one month free on "
+       "the average new lease, 50% about two weeks.",
        "ratio", ["sum_new_concessions"], ["sum_new_face_rent"], 100),
     _m("new_leases", "New leases signed", "count", True, "New (non-renewal) leases signed in the period.",
        "flow", ["new_leases"]),
@@ -131,9 +145,9 @@ BY_ID = {m.id: m for m in METRICS}
 
 # Columns of analytics.property_month. Registry SQL may only use these.
 PM_COLUMNS = frozenset("""
-    total_units rentable_units occupied_units notice_units vacant_leased_units vacant_ready_units
+    total_units rentable_units occupied_units notice_units notice_leased_units vacant_leased_units vacant_ready_units
     vacant_not_ready_units down_units model_units gross_potential_rent in_place_rent_total rent_charged
-    rent_collected balance_0_30 balance_31_60 balance_61_90 balance_90_plus delinquent_balance move_ins
+    rent_collected balance_0_30 balance_31_60 balance_61_90 balance_90_plus delinquent_balance former_resident_balance move_ins
     move_outs expirations renewals renewal_decided sum_renewal_increase_pct make_ready_completed
     sum_turn_days new_leases sum_new_face_rent sum_new_effective_rent sum_new_concessions
     work_orders_opened work_orders_completed sum_wo_days
@@ -255,12 +269,27 @@ class Catalog:
         return self.months[-1]
 
 
-def _load_catalog(cur):
+_CATALOGS = {}  # (database, dataset fingerprint) -> Catalog; a reseed changes the fingerprint
+
+
+def _load_catalog(cur, cache_key=None):
+    """The catalog for the loaded dataset. Only the fingerprint is read on a cache hit (one small query)."""
     cur.execute("SELECT identity, fingerprint FROM analytics.dataset_info")
     row = cur.fetchone()
     if row is None:
         raise Unavailable("The analytics dataset is not loaded.")
-    dataset = {"identity": row[0], "fingerprint": row[1]}
+    key = (cache_key, row[0], row[1])
+    if cache_key is not None and key in _CATALOGS:
+        return _CATALOGS[key]
+    catalog = _read_catalog(cur, {"identity": row[0], "fingerprint": row[1]})
+    if cache_key is not None:
+        for old in [k for k in _CATALOGS if k[0] == cache_key]:
+            del _CATALOGS[old]
+        _CATALOGS[key] = catalog
+    return catalog
+
+
+def _read_catalog(cur, dataset):
     cur.execute("SELECT month_end FROM analytics.months ORDER BY month_end")
     months = [r[0] for r in cur.fetchall()]
     cur.execute("SELECT region_id, region_name FROM analytics.regions ORDER BY region_name")
@@ -422,7 +451,33 @@ def _value(metric, num, den):
     return int(value) if places == 0 else float(value)
 
 
+def metrics_trailing(ids):
+    return max(BY_ID[i].trailing for i in ids)
+
+
+# Averages and rates that rest on a count of events: the count is shown as "n", and a small n is flagged.
+SAMPLE_MINIMUM = {
+    "avg_turn_days": 3, "avg_wo_days": 5, "renewal_conversion_pct": 5, "renewal_conversion_3m_pct": 10,
+    "avg_renewal_increase_pct": 3, "avg_new_effective_rent": 3,
+}
+
+
 def _query(cur, cat, metrics, resolved, first, last, group_by, by_month, components=False):
+    """Rows for the metrics, plus the sample size (n) behind averages and rates, and a low_sample flag."""
+    counted = [m for m in metrics if m.id in SAMPLE_MINIMUM]
+    rows = _query_rows(cur, cat, metrics, resolved, first, last, group_by, by_month, components or bool(counted))
+    for row in rows:
+        if counted:
+            row["n"] = {m.id: row["components"][m.id]["denominator"] for m in counted}
+            low = [m.id for m in counted if (row["n"][m.id] or 0) < SAMPLE_MINIMUM[m.id]]
+            if low:
+                row["low_sample"] = low
+        if not components:
+            row.pop("components", None)
+    return rows
+
+
+def _query_rows(cur, cat, metrics, resolved, first, last, group_by, by_month, components=False):
     """Aggregate rows for the metrics. Trailing metrics are built from monthly parts, summed over the window."""
     trail = [m for m in metrics if m.trailing]
     plain = [m for m in metrics if not m.trailing]
@@ -538,6 +593,30 @@ def _change(a, b):
     return None if a is None or b is None else round(b - a, 2)
 
 
+def rate_and_mix(before, after, scale=1):
+    """Split the change in a ratio (sum of numerators / sum of denominators) across groups.
+
+    before and after map a group to (numerator, denominator). Returns (total change, [(group, rate, mix)]),
+    or None when either side has no denominator. Rate effect: the group's own rate change, weighted by its
+    average share of the denominator. Mix effect: the change in that share, valued against the overall rate.
+    For every group the two together add up to the group's part of the total, so they sum to the total change."""
+    d0 = sum(d for _, d in before.values())
+    d1 = sum(d for _, d in after.values())
+    if not d0 or not d1:
+        return None
+    n0 = sum(n for n, _ in before.values())
+    n1 = sum(n for n, _ in after.values())
+    overall = (n0 / d0 + n1 / d1) / 2
+    items = []
+    for gid in before:
+        (gn0, gd0), (gn1, gd1) = before[gid], after[gid]
+        w0, w1 = gd0 / d0, gd1 / d1
+        r0 = gn0 / gd0 if gd0 else (gn1 / gd1 if gd1 else 0)
+        r1 = gn1 / gd1 if gd1 else r0
+        items.append((gid, scale * (w0 + w1) / 2 * (r1 - r0), scale * ((r0 + r1) / 2 - overall) * (w1 - w0)))
+    return scale * (n1 / d1 - n0 / d0), items
+
+
 class Analytics:
     """The only data access path for the dashboard and reports."""
 
@@ -547,7 +626,7 @@ class Analytics:
     def _run(self, work):
         try:
             with reader_connection(self.dsn) as conn, conn.cursor() as cur:
-                return work(cur, _load_catalog(cur))
+                return work(cur, _load_catalog(cur, self.dsn))
         except (psycopg.OperationalError, ConnectionError):
             raise Unavailable("The analytics database is unavailable.") from None
 
@@ -587,6 +666,11 @@ class Analytics:
             groups = _group_count(cat, resolved, args.group_by)
             if groups > MAX_GROUPS:
                 raise AnalyticsError(f"At most {MAX_GROUPS} groups per call; this asks for {groups}.")
+            moving = [m.id for m in metrics if m.trailing]
+            if moving and first != last and not args.by_month:
+                raise AnalyticsError(
+                    f"{', '.join(moving)} is a trailing {metrics_trailing(moving)}-month figure, so it has no single value "
+                    "over a date range. Ask for one month (start and end the same) or set by_month to true.")
             rows = _query(cur, cat, metrics, resolved, first, last, args.group_by, args.by_month, args.components)
             norm = {"metric_ids": [m.id for m in metrics], "scope": _scope_args(resolved),
                     "start": _label(first), "end": _label(last), "group_by": args.group_by,
@@ -712,34 +796,32 @@ class Analytics:
         return self._run(work)
 
     def _contributors(self, cur, cat, resolved, a, b):
-        """Share of each ratio metric's change that comes from each property (sums to the total)."""
+        """Split each ratio's change into a rate effect and a mix effect for every property.
+
+        Rate effect: the property's own rate change, weighted by its average share of the denominator.
+        Mix effect: the change in that share, valued against the overall rate. The two add up to the
+        total change, so a community that merely got bigger is not blamed for the rate."""
         out = []
-        ids = [m for m in CONTRIBUTION_METRICS]
-        metrics = _metrics(ids)
+        metrics = _metrics(CONTRIBUTION_METRICS)
         rows = _query(cur, cat, metrics, resolved, a, b, "property", True, True)
+        key = {(r["group_id"], r["month"]): r for r in rows}
+        names = {r["group_id"]: r["group_name"] for r in rows}
         for m in metrics:
-            totals = {}
-            for r in rows:
-                part = r["components"][m.id]
-                totals.setdefault(r["month"], [0, 0])
-                totals[r["month"]][0] += part["numerator"] or 0
-                totals[r["month"]][1] += part["denominator"] or 0
-            d0, d1 = totals[_label(a)][1], totals[_label(b)][1]
-            if not d0 or not d1:
+            def part(gid, month):
+                p = key[(gid, month)]["components"][m.id]
+                return (p["numerator"] or 0), (p["denominator"] or 0)
+            first, last = _label(a), _label(b)
+            before = {g: part(g, first) for g in names}
+            after = {g: part(g, last) for g in names}
+            split = rate_and_mix(before, after, m.scale)
+            if split is None:
                 continue
-            items = []
-            for r in rows:
-                if r["month"] != _label(b):
-                    continue
-                n1 = r["components"][m.id]["numerator"] or 0
-                old = next(x for x in rows if x["group_id"] == r["group_id"] and x["month"] == _label(a))
-                n0 = old["components"][m.id]["numerator"] or 0
-                items.append((r["group_name"], m.scale * (n1 / d1 - n0 / d0)))
+            total, items = split
+            items = [(names[gid], rate, mix) for gid, rate, mix in items]
             items.sort(key=lambda t: -abs(t[1]))
-            total = sum(v for _, v in items)
-            for name, v in items[:3]:
-                out.append({"metric": m.id, "property": name, "contribution": round(v, 2),
-                            "total_change": round(total, 2)})
+            for name, rate, mix in items[:3]:
+                out.append({"metric": m.id, "property": name, "contribution": round(rate, 2),
+                            "mix_effect": round(mix, 2), "total_change": round(total, 2)})
         return out
 
     # ------------------------------------------------------------ watchlist
@@ -854,8 +936,8 @@ PROFILE_TREND = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal
 DRIVER_AREAS = [
     ("occupancy", ["occupancy_pct", "leased_pct", "occupied_units", "notice_units", "vacant_not_ready_units",
                    "vacant_ready_units"]),
-    ("delinquency", ["delinquency_pct", "delinquency_60_plus_pct", "collections_pct", "delinquent_balance",
-                     "balance_90_plus"]),
+    ("delinquency", ["delinquency_pct", "current_resident_delinquency_pct", "delinquency_60_plus_pct",
+                     "collections_pct", "delinquent_balance", "former_resident_balance", "balance_90_plus"]),
     ("renewals", ["renewal_conversion_3m_pct", "renewal_conversion_pct", "avg_renewal_increase_pct", "expirations", "move_outs"]),
     ("turn time", ["avg_turn_days", "vacant_not_ready_units"]),
     ("pricing", ["avg_new_effective_rent", "concession_rate_pct", "avg_market_rent", "avg_in_place_rent"]),
@@ -947,7 +1029,7 @@ def _apply_rule(rule, info, now, old, portfolio_occ=None):
             return None
         severity = "high" if value < rule["high"] else "medium"
         why = (f"below the {rule['threshold']:g}% floor" if low else
-               f"{portfolio_occ - value:.1f} points below the portfolio ({portfolio_occ:.1f}%)" if gap else
+               f"{_fmt(portfolio_occ - value, 1)} points below the portfolio ({_fmt(portfolio_occ, 1)}%)" if gap else
                "below 92% for the second month in a row")
     elif test == "below" and value < rule["threshold"]:
         severity = "high" if "high" in rule and value < rule["high"] else "medium"
@@ -966,6 +1048,9 @@ def _apply_rule(rule, info, now, old, portfolio_occ=None):
         shown = change if test in ("drop", "rise") else None
         why = _WORDS[test].format(threshold=f"{rule['threshold']:g}{unit}", change=shown)
     message = f"{metric.label} is {_fmt(value, digits)}{unit}, {why}."
+    if rule["rule"] == "heavy_concessions":
+        message = (f"New leases carry about {_fmt(value / 100, 2)} months free "
+                   f"(concessions equal {_fmt(value, 1)}% of one month's rent).")
     if previous is not None and test not in ("drop", "rise"):
         message += f" Last month: {_fmt(previous, digits)}{unit}."
     return {
@@ -976,9 +1061,13 @@ def _apply_rule(rule, info, now, old, portfolio_occ=None):
     }
 
 
-def _fmt(value, digits=1):
-    """Round half up, so a flag reads the same as the dashboard (9.25 shows as 9.3)."""
-    return str(Decimal(str(value)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+def _fmt(value, digits=1, sign=False, comma=False):
+    """Round half up, so text reads the same as the dashboard tiles (9.25 shows as 9.3)."""
+    if value is None:
+        return "n/a"
+    number = Decimal(str(value)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+    text = f"{number:+,}" if sign and comma else f"{number:+}" if sign else f"{number:,}" if comma else f"{number}"
+    return text
 
 
 def _worse(*flags):
@@ -993,8 +1082,8 @@ def _merge_related(found):
         found.pop("weak_renewals"), found.pop("steep_renewal_increases")
         found["renewal_pressure"] = dict(
             weak, rule="renewal_pressure",
-            message=(f"Renewals are converting at {weak['value']:.0f}% (last 3 months) while average renewal "
-                     f"increases are {steep['value']:.1f}%."),
+            message=(f"Renewals are converting at {_fmt(weak['value'], 0)}% (last 3 months) while average renewal "
+                     f"increases are {_fmt(steep['value'], 1)}%."),
             next_step="Compare renewal offers with market rent; smaller increases or retention offers may "
                       "keep more residents.")
     # make-ready: slow turns together with a backlog
@@ -1003,7 +1092,7 @@ def _merge_related(found):
         found.pop("slow_turns"), found.pop("make_ready_backlog")
         found["make_ready_slowdown"] = dict(
             turns, rule="make_ready_slowdown", severity=_worse(turns, backlog),
-            message=(f"Average turn time is {turns['value']:.1f} days and {backlog['value']:.0f} units are "
+            message=(f"Average turn time is {_fmt(turns['value'], 1)} days and {_fmt(backlog['value'], 0)} units are "
                      "waiting on make-ready."))
     # delinquency: balances, early warning and collections
     parts = [found.pop(n) for n in ("high_delinquency", "delinquency_rising", "low_collections") if n in found]
@@ -1011,9 +1100,9 @@ def _merge_related(found):
         main = dict(parts[0])
         for extra in parts[1:]:
             if extra["rule"] == "low_collections":
-                main["message"] += f" Collections are {extra['value']:.1f}%."
+                main["message"] += f" Collections are {_fmt(extra['value'], 1)}%."
             else:
-                main["message"] += f" Up {extra['change']:.1f} points on last month."
+                main["message"] += f" Up {_fmt(extra['change'], 1)} points on last month."
         main["severity"] = _worse(*parts)
         found[main["rule"]] = main
     # occupancy: low level together with a sharp drop
@@ -1021,7 +1110,7 @@ def _merge_related(found):
     if parts:
         main = dict(parts[0])
         for extra in parts[1:]:
-            main["message"] += f" Down {-extra['change']:.1f} points on last month." if extra["change"] else ""
+            main["message"] += f" Down {_fmt(-extra['change'], 1)} points on last month." if extra["change"] else ""
         main["severity"] = _worse(*parts)
         found[main["rule"]] = main
     return list(found.values())
@@ -1033,12 +1122,12 @@ def _f(value, unit):
     if value is None:
         return "n/a"
     if unit == "pct":
-        return f"{value:.1f}%"
+        return f"{_fmt(value, 1)}%"
     if unit == "usd":
-        return f"${value:,.0f}"
+        return f"${_fmt(value, 0, comma=True)}"
     if unit == "days":
-        return f"{value:.1f} days"
-    return f"{value:,.0f}"
+        return f"{_fmt(value, 1)} days"
+    return f"{_fmt(value, 0, comma=True)}"
 
 
 def _findings(cat, resolved, a, b, before, after, flows, contributors):
@@ -1053,8 +1142,8 @@ def _findings(cat, resolved, a, b, before, after, flows, contributors):
     now, was, delta = move("occupancy_pct")
     if delta is not None and abs(delta) >= 1.0:
         net = flows["move_ins"] - flows["move_outs"]
-        text = (f"{who}: occupancy {'rose' if delta > 0 else 'fell'} {abs(delta):.1f} points, from "
-                f"{was:.1f}% to {now:.1f}% ({span}).")
+        text = (f"{who}: occupancy {'rose' if delta > 0 else 'fell'} {_fmt(abs(delta), 1)} points, from "
+                f"{_fmt(was, 1)}% to {_fmt(now, 1)}% ({span}).")
         text += (f" Move-ins {'exceeded' if net >= 0 else 'trailed'} move-outs by {abs(net)} over the period.")
         vnr0, vnr1 = before["vacant_not_ready_units"], after["vacant_not_ready_units"]
         if abs(vnr1 - vnr0) >= 3:
@@ -1063,30 +1152,30 @@ def _findings(cat, resolved, a, b, before, after, flows, contributors):
 
     now, was, delta = move("delinquency_pct")
     if delta is not None and abs(delta) >= 0.75:
-        text = (f"{who}: delinquency {'rose' if delta > 0 else 'fell'} from {was:.1f}% to {now:.1f}% of rent charged "
-                f"({delta:+.1f} points).")
+        text = (f"{who}: delinquency {'rose' if delta > 0 else 'fell'} from {_fmt(was, 1)}% to {_fmt(now, 1)}% of rent charged "
+                f"({_fmt(delta, 1, sign=True)} points).")
         o1, o0 = after["delinquency_60_plus_pct"], before["delinquency_60_plus_pct"]
         if o1 is not None and o0 is not None and abs(o1 - o0) >= 0.5:
-            text += f" Balances older than 60 days went from {o0:.1f}% to {o1:.1f}% of rent charged."
+            text += f" Balances older than 60 days went from {_fmt(o0, 1)}% to {_fmt(o1, 1)}% of rent charged."
         c1, c0 = after["collections_pct"], before["collections_pct"]
         if c1 is not None and c0 is not None and abs(c1 - c0) >= 1.0:
-            text += f" Collections went from {c0:.1f}% to {c1:.1f}%."
+            text += f" Collections went from {_fmt(c0, 1)}% to {_fmt(c1, 1)}%."
         out.append(text)
 
     now, was, delta = move("renewal_conversion_3m_pct")
     d0 = before["components"]["renewal_conversion_3m_pct"]["denominator"]
     d1 = after["components"]["renewal_conversion_3m_pct"]["denominator"]
     if delta is not None and abs(delta) >= 6 and (d0 or 0) >= 15 and (d1 or 0) >= 15:
-        text = (f"{who}: renewal conversion (3-month) {'rose' if delta > 0 else 'fell'} from {was:.1f}% to "
-                f"{now:.1f}% ({d0} and {d1} leases decided).")
+        text = (f"{who}: renewal conversion (3-month) {'rose' if delta > 0 else 'fell'} from {_fmt(was, 1)}% to "
+                f"{_fmt(now, 1)}% ({d0} and {d1} leases decided).")
         i1, i0 = after["avg_renewal_increase_pct"], before["avg_renewal_increase_pct"]
         if i1 is not None and i0 is not None and abs(i1 - i0) >= 1.0:
-            text += f" Average renewal increase went from {i0:.1f}% to {i1:.1f}%."
+            text += f" Average renewal increase went from {_fmt(i0, 1)}% to {_fmt(i1, 1)}%."
         out.append(text)
 
     now, was, delta = move("avg_turn_days")
     if delta is not None and abs(delta) >= 3:
-        text = (f"{who}: average turn time {'rose' if delta > 0 else 'fell'} from {was:.1f} to {now:.1f} days.")
+        text = (f"{who}: average turn time {'rose' if delta > 0 else 'fell'} from {_fmt(was, 1)} to {_fmt(now, 1)} days.")
         vnr0, vnr1 = before["vacant_not_ready_units"], after["vacant_not_ready_units"]
         if vnr0 != vnr1:
             text += f" Vacant not-ready units went from {vnr0} to {vnr1}."
@@ -1094,29 +1183,29 @@ def _findings(cat, resolved, a, b, before, after, flows, contributors):
 
     now, was, delta = move("concession_rate_pct")
     if delta is not None and abs(delta) >= 25:
-        text = (f"{who}: concessions on new leases went from {was:.0f}% to {now:.0f}% of a month's rent.")
+        text = (f"{who}: concessions on new leases went from {_fmt(was, 0)}% to {_fmt(now, 0)}% of a month's rent.")
         e1, e0 = after["avg_new_effective_rent"], before["avg_new_effective_rent"]
         if e1 and e0:
             pct = (e1 / e0 - 1) * 100
-            text += (f" Average effective rent on new leases {'rose' if pct > 0 else 'fell'} {abs(pct):.1f}% "
-                     f"(${e0:,.0f} to ${e1:,.0f}).")
+            text += (f" Average effective rent on new leases {'rose' if pct > 0 else 'fell'} {_fmt(abs(pct), 1)}% "
+                     f"(${_fmt(e0, 0, comma=True)} to ${_fmt(e1, 0, comma=True)}).")
         out.append(text)
     else:
         e1, e0 = after["avg_new_effective_rent"], before["avg_new_effective_rent"]
         if e1 and e0 and abs(e1 / e0 - 1) >= 0.05:
             pct = (e1 / e0 - 1) * 100
-            out.append(f"{who}: average effective rent on new leases {'rose' if pct > 0 else 'fell'} {abs(pct):.1f}% "
-                       f"(${e0:,.0f} to ${e1:,.0f}).")
+            out.append(f"{who}: average effective rent on new leases {'rose' if pct > 0 else 'fell'} {_fmt(abs(pct), 1)}% "
+                       f"(${_fmt(e0, 0, comma=True)} to ${_fmt(e1, 0, comma=True)}).")
 
     names = {"occupancy_pct": "occupancy", "delinquency_pct": "delinquency",
              "renewal_conversion_3m_pct": "renewal conversion", "avg_turn_days": "turn time"}
     for metric_id, noun in names.items():
         top = next((c for c in contributors if c["metric"] == metric_id), None)
         unit = "days" if metric_id == "avg_turn_days" else "points"
-        floor = 0.5 if metric_id == "avg_turn_days" else 0.25
+        floor = 0.2 if metric_id == "avg_turn_days" else 0.25
         if top and abs(top["contribution"]) >= floor:
-            out.append(f"{top['property']} is the biggest single driver of the change in {noun} "
-                       f"({top['contribution']:+.2f} of {top['total_change']:+.2f} {unit}).")
+            out.append(f"{top['property']} is the biggest single driver of the change in {noun}: its own rate moved "
+                       f"the total by {_fmt(top['contribution'], 2, sign=True)} of {_fmt(top['total_change'], 2, sign=True)} {unit}.")
 
     if not out:
         out.append(f"{who}: no large changes between {_label(a)} and {_label(b)} on occupancy, delinquency, "

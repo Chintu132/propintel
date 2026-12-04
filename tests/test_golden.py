@@ -34,7 +34,7 @@ def test_known_values_match_the_planted_stories(analytics):
     assert golden.expected_numbers(analytics, by_id["g01"])[0] == "9.3%"            # Harbor Point leads delinquency
     cedar = golden.expected_numbers(analytics, by_id["g06"])
     assert cedar[0].endswith("%") and float(cedar[0][:-1]) > 93 and float(cedar[1][:-1]) < 90
-    assert golden.expected_numbers(analytics, by_id["g13"])[2] == "20"             # Cedar Commons make-ready backlog
+    assert golden.expected_numbers(analytics, by_id["g13"])[2] == "12"             # Cedar Commons make-ready backlog
 
 
 def test_appears_matches_whole_numbers_only():

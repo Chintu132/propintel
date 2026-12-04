@@ -41,10 +41,10 @@ def test_market_rents_are_in_a_believable_band(tables):
 def test_every_unit_has_a_status_every_month(tables):
     assert len(tables["fact_unit_month"]) == len(tables["dim_unit"]) * 18
     assert {r[3] for r in tables["fact_unit_month"]} == {
-        "occupied", "occupied_notice", "vacant_leased", "vacant_ready",
+        "occupied", "occupied_notice", "occupied_notice_leased", "vacant_leased", "vacant_ready",
         "vacant_not_ready", "down", "model"}
     for row in tables["fact_unit_month"]:
-        assert (row[5] is not None) == (row[3] in ("occupied", "occupied_notice"))
+        assert (row[5] is not None) == (row[3] in ("occupied", "occupied_notice", "occupied_notice_leased"))
 
 
 def test_leases_are_consistent(tables):

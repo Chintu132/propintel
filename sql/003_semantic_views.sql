@@ -25,8 +25,9 @@ WITH units AS (
     SELECT property_id, month_end,
         count(*) AS total_units,
         count(*) FILTER (WHERE status NOT IN ('model', 'down')) AS rentable_units,
-        count(*) FILTER (WHERE status IN ('occupied', 'occupied_notice')) AS occupied_units,
-        count(*) FILTER (WHERE status = 'occupied_notice') AS notice_units,
+        count(*) FILTER (WHERE status IN ('occupied', 'occupied_notice', 'occupied_notice_leased')) AS occupied_units,
+        count(*) FILTER (WHERE status IN ('occupied_notice', 'occupied_notice_leased')) AS notice_units,
+        count(*) FILTER (WHERE status = 'occupied_notice_leased') AS notice_leased_units,
         count(*) FILTER (WHERE status = 'vacant_leased') AS vacant_leased_units,
         count(*) FILTER (WHERE status = 'vacant_ready') AS vacant_ready_units,
         count(*) FILTER (WHERE status = 'vacant_not_ready') AS vacant_not_ready_units,
@@ -43,7 +44,8 @@ WITH units AS (
         sum(balance_0_30) AS balance_0_30,
         sum(balance_31_60) AS balance_31_60,
         sum(balance_61_90) AS balance_61_90,
-        sum(balance_90_plus) AS balance_90_plus
+        sum(balance_90_plus) AS balance_90_plus,
+        sum(balance_0_30 + balance_31_60 + balance_61_90 + balance_90_plus) FILTER (WHERE former_resident) AS former_resident_balance
     FROM analytics.fact_ledger_month
     GROUP BY property_id, month_end
 ), move_ins AS (
@@ -89,7 +91,7 @@ WITH units AS (
     GROUP BY 1, 2
 )
 SELECT p.property_id, p.region_id, m.month_end,
-    u.total_units, u.rentable_units, u.occupied_units, u.notice_units,
+    u.total_units, u.rentable_units, u.occupied_units, u.notice_units, u.notice_leased_units,
     u.vacant_leased_units, u.vacant_ready_units, u.vacant_not_ready_units,
     u.down_units, u.model_units, u.gross_potential_rent, u.in_place_rent_total,
     coalesce(l.rent_charged, 0) AS rent_charged,
@@ -99,6 +101,7 @@ SELECT p.property_id, p.region_id, m.month_end,
     coalesce(l.balance_61_90, 0) AS balance_61_90,
     coalesce(l.balance_90_plus, 0) AS balance_90_plus,
     coalesce(l.balance_0_30 + l.balance_31_60 + l.balance_61_90 + l.balance_90_plus, 0) AS delinquent_balance,
+    coalesce(l.former_resident_balance, 0) AS former_resident_balance,
     coalesce(mi.move_ins, 0) AS move_ins,
     coalesce(mo.move_outs, 0) AS move_outs,
     coalesce(e.expirations, 0) AS expirations,
@@ -134,7 +137,7 @@ CREATE VIEW analytics.unit_mix_month AS
     SELECT um.property_id, um.month_end, u.unit_type,
         count(*) AS units,
         count(*) FILTER (WHERE um.status NOT IN ('model', 'down')) AS rentable_units,
-        count(*) FILTER (WHERE um.status IN ('occupied', 'occupied_notice')) AS occupied_units,
+        count(*) FILTER (WHERE um.status IN ('occupied', 'occupied_notice', 'occupied_notice_leased')) AS occupied_units,
         sum(u.sqft) AS sum_sqft,
         coalesce(sum(um.market_rent) FILTER (WHERE um.status NOT IN ('model', 'down')), 0) AS sum_market_rent,
         coalesce(sum(um.in_place_rent), 0) AS sum_in_place_rent

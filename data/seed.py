@@ -9,18 +9,21 @@ Without it the local development database is used.
 """
 import argparse
 import os
+import sys
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 
+from app.config import dsn_from_env
 from data.generate import IDENTITY, TABLES, fingerprint, generate
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def admin_connection():
-    dsn = os.getenv("PROPINTEL_ADMIN_DSN")
+    # PROPINTEL_DB_NAME, when set, points this at a different database on the same server.
+    dsn = dsn_from_env("PROPINTEL_ADMIN_DSN")
     if dsn:
         return psycopg.connect(dsn, connect_timeout=15)
     return psycopg.connect(
@@ -58,10 +61,46 @@ def seed(connection, tables=None):
     connection.execute("ANALYZE")
 
 
+def create_database(base_dsn, name):
+    """Make a fresh database next to the current one, with the same logins and grants as sql/001.
+
+    The current database is only used to run CREATE DATABASE; nothing in it is changed.
+    """
+    base = psycopg.conninfo.conninfo_to_dict(base_dsn)
+    if base.get("dbname") == name:
+        sys.exit(f"Refusing: {name} is the database the current release uses.")
+    with psycopg.connect(base_dsn, connect_timeout=15, autocommit=True) as conn:
+        roles = {r for (r,) in conn.execute(
+            "SELECT rolname FROM pg_roles WHERE rolname IN ('propintel_reader', 'propintel_writer')")}
+        if roles != {"propintel_reader", "propintel_writer"}:
+            sys.exit("Refusing: the propintel_reader and propintel_writer logins don't exist on this server.")
+        exists = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+        if not exists:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            print(f"Created database {name}")
+    target = psycopg.conninfo.make_conninfo(**{**base, "dbname": name})
+    with psycopg.connect(target, connect_timeout=15) as conn:
+        db = sql.Identifier(name)
+        conn.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(db))
+        conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO propintel_reader, propintel_writer").format(db))
+        conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
+        conn.execute("CREATE SCHEMA IF NOT EXISTS analytics")
+        conn.execute("GRANT USAGE ON SCHEMA analytics TO propintel_reader")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reset-demo", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument("--create-database", action="store_true",
+                        help="Create the database named by PROPINTEL_DB_NAME next to the one in "
+                             "PROPINTEL_ADMIN_DSN (if missing), then load the data into it.")
+    args = parser.parse_args()
+    if args.create_database:
+        name = os.getenv("PROPINTEL_DB_NAME", "").strip()
+        base_dsn = os.getenv("PROPINTEL_ADMIN_DSN", "")
+        if not name or not base_dsn:
+            sys.exit("--create-database needs PROPINTEL_ADMIN_DSN and PROPINTEL_DB_NAME.")
+        create_database(base_dsn, name)
     with admin_connection() as connection:
         seed(connection)
     print(f"Loaded synthetic dataset {IDENTITY}")

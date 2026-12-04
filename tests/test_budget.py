@@ -183,3 +183,23 @@ def test_session_cap_holds_under_parallel_requests(settings, clock, ai_clean):
     with ThreadPoolExecutor(max_workers=12) as pool:
         taken = list(pool.map(lambda _: budget.take_question(session), range(30)))
     assert taken.count(True) == 3
+
+
+def _reserve_in_own_process(args):
+    # Runs in a separate OS process, like a separate Cloud Run instance with its own connections.
+    dsn, day_iso, tries = args
+    from datetime import date, datetime, timezone
+    from app.budget import Budget
+    when = datetime.combine(date.fromisoformat(day_iso), datetime.min.time(), tzinfo=timezone.utc)
+    budget = Budget(dsn, config(daily="0.02"), lambda: when)
+    return sum(1 for _ in range(tries) if budget.reserve(*CALL) is not None)
+
+
+def test_separate_processes_share_one_cap(settings, admin, clock, ai_clean):
+    import multiprocessing
+    day = clock.now.date()
+    with multiprocessing.get_context("spawn").Pool(4) as pool:
+        granted = sum(pool.map(_reserve_in_own_process, [(settings.writer_dsn, day.isoformat(), 15)] * 4))
+    assert granted == 10  # 60 attempts from 4 processes, room for exactly 10
+    spent, reserved = row(admin, "day", day)
+    assert spent + reserved == 20000

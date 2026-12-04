@@ -12,6 +12,8 @@ from uuid import UUID
 
 import psycopg
 
+from app.config import dsn_from_env
+
 
 def _connect(dsn):
     if not dsn:
@@ -51,7 +53,7 @@ def main(argv=None):
     parser.add_argument("action", choices=["list", "pin", "unpin"])
     parser.add_argument("trace_id", nargs="?", type=UUID)
     args = parser.parse_args(argv)
-    dsn = os.getenv("PROPINTEL_WRITER_DSN", "")
+    dsn = dsn_from_env("PROPINTEL_WRITER_DSN")
     if args.action == "list":
         with _connect(dsn) as conn:
             for trace_id, created, question, status, pinned_at in conn.execute(

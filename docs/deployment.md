@@ -31,6 +31,16 @@ Use a dedicated PostgreSQL database (for example a Neon project). You need an ow
 
 4. Check `/health` before routing traffic, then confirm `/api/catalog` and `/api/watchlist` return data. Retain the last working image and configuration for rollback.
 
+### Releasing a schema change next to the old release
+
+When a release changes the data, load it into a new database on the same server instead of the one the running release uses. The old release keeps its database, so rolling back is only a traffic switch.
+
+```
+PROPINTEL_ADMIN_DSN='...current database...' PROPINTEL_DB_NAME=propintel_v2 python -m data.seed --reset-demo --create-database
+```
+
+This creates `propintel_v2` (if missing) with the same logins and grants, then loads the data into it. It refuses to run against the database the admin connection string points at. Then deploy the new revision with `PROPINTEL_DB_NAME=propintel_v2` and no traffic, check it on its own URL, and move traffic to it. The reader and writer connection strings stay as they are; `PROPINTEL_DB_NAME` only swaps the database name in them.
+
 ### Neon: use the direct endpoint
 
 - Use the **direct** (non-pooled) host everywhere: setup, seed and both runtime DSNs. The seed takes an advisory lock and runs one long transaction, and the app sets a statement timeout when it connects with a startup option (`options=-c statement_timeout=...`). Neon's pooled host (the one with `-pooler` in its name) does not accept startup options, so connections through it are refused.

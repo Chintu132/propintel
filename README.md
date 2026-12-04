@@ -78,7 +78,7 @@ The dashboard, the report and the AI analyst all read through the same analytics
 
 | Layer | Technology |
 | --- | --- |
-| Interface | HTML, CSS, JavaScript modules, Chart.js 4.4.7 (no build step) |
+| Interface | HTML, CSS, JavaScript modules, Chart.js 4.4.7 bundled with the app (no build step, no CDN) |
 | API and analytics | Python, FastAPI, psycopg |
 | Data | PostgreSQL with deterministic synthetic data and read-only views |
 | Build and verification | Docker, Docker Compose, pytest, Playwright, GitHub Actions |

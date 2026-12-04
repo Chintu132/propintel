@@ -927,6 +927,7 @@ FUNCTIONS = ("catalog", "metrics", "rank", "trend", "compare", "what_changed", "
              "property_profile", "upcoming_expirations")
 
 PROFILE_KPIS = ["occupancy_pct", "leased_pct", "vacant_not_ready_units", "notice_units", "delinquency_pct",
+                "current_resident_delinquency_pct", "former_resident_balance",
                 "collections_pct", "avg_in_place_rent", "avg_market_rent", "avg_new_effective_rent",
                 "concession_rate_pct", "renewal_conversion_3m_pct", "avg_renewal_increase_pct",
                 "avg_turn_days", "avg_wo_days", "move_ins", "move_outs"]

@@ -2,8 +2,7 @@
 
     python scripts/capture_screenshots.py http://127.0.0.1:8000
 
-Needs Playwright and a Chromium or Chrome browser. Set PROPINTEL_CHROME to a browser path to use it,
-and PROPINTEL_CHARTJS to a local copy of chart.umd.js when the CDN is not reachable.
+Needs Playwright and a Chromium or Chrome browser. Set PROPINTEL_CHROME to a browser path to use it.
 """
 import os
 import sys
@@ -31,8 +30,6 @@ def main(base):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-            if os.getenv("PROPINTEL_CHARTJS"):
-                page.route("https://cdn.jsdelivr.net/**", lambda r: r.fulfill(body=Path(os.environ["PROPINTEL_CHARTJS"]).read_text(), content_type="application/javascript", headers={"Access-Control-Allow-Origin": "*"}))
             tall = label == "desktop"
 
             page.goto(base)

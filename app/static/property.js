@@ -55,7 +55,6 @@ export function render(root, params) {
   });
 
   const samples = () => api("metrics", { metric_ids: SAMPLE_IDS, level: "property", ids: id, month, components: true }).catch(() => null);
-  const FORMER = /(former|moved_out|past)/;
   section(tiles, () => Promise.all([load(), samples()]), (box, [data, sample]) => {
     const parts = sample?.rows?.[0]?.components || {};
     for (const rowId of TILES) {
@@ -71,7 +70,7 @@ export function render(root, params) {
       if (SAMPLE_IDS.includes(rowId) && den !== undefined && den !== null) notes.unshift(`n=${whole(den)}${row.low_sample || parts[rowId]?.low_sample ? ", low sample" : ""}`);
       else if (row.low_sample) notes.push("low sample");
       if (rowId === "delinquency_pct") {
-        const split = delinquencySplit(data, row);
+        const split = delinquencySplit(data);
         if (split) notes.push(split);
       }
       box.append(kpiTile({ id: rowId, value: row.value, change: row.previous_value === null ? null : row.change, compareLabel: "vs last month", sub: notes.join(" \u00B7 ") }));
@@ -195,12 +194,12 @@ export function drawChanged(data, from, to) {
   return out;
 }
 
-// Current versus former resident delinquency, when the API provides it.
-function delinquencySplit(data, row) {
-  const find = (word) => data.rows.find((r) => /delinq/.test(r.metric) && r.metric.includes(word));
-  const current = find("current"), former = find("former");
-  const cur = current ? current.value : (row.current_pct ?? row.current ?? null);
-  const form = former ? former.value : (row.former_pct ?? row.former ?? null);
-  if (cur === null || cur === undefined || form === null || form === undefined) return "";
-  return `Current residents ${fmt(cur, "pct")}, former ${fmt(form, "pct")}`;
+// Split total delinquency into what current residents owe and what former residents left behind.
+function delinquencySplit(data) {
+  const current = data.rows.find((r) => r.metric === "current_resident_delinquency_pct");
+  const former = data.rows.find((r) => r.metric === "former_resident_balance");
+  if (!current || current.value === null || current.value === undefined) return "";
+  let text = `Current residents ${fmt(current.value, "pct")}`;
+  if (former && former.value) text += `, former residents ${fmt(former.value, "usd")}`;
+  return text;
 }

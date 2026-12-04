@@ -85,7 +85,7 @@ def page(browser, base_url):
     page = context.new_page()
     problems = []
     page.on("pageerror", lambda error: problems.append(str(error)))
-    page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "jsdelivr" not in (m.location.get("url") or "") else None)
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
     page.problems = problems
     yield page
     context.close()

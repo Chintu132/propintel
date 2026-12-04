@@ -5,12 +5,16 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import json
+import logging
 import os
 import re
 from typing import Protocol
 
 import httpx2
 
+
+# Failures are logged with a short reason and OpenAI's error type/code only. No key, prompt or answer text.
+log = logging.getLogger("propintel.model")
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 MAX_REQUEST_BYTES = 48000
@@ -68,6 +72,16 @@ def token_count(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def _openai_error(response):
+    """OpenAI's error type and code, if the body has them (these never contain the key)."""
+    try:
+        error = (response.json() or {}).get("error") or {}
+    except (ValueError, TypeError, AttributeError):
+        return "type=? code=?"
+    clean = lambda value: re.sub(r"[^A-Za-z0-9_.-]", "", str(value))[:60] if value is not None else "?"
+    return f"type={clean(error.get('type'))} code={clean(error.get('code'))}"
+
+
 class OpenAIModel:
     def __init__(self, client, model, rates):
         self.client = client
@@ -90,15 +104,24 @@ class OpenAIModel:
                     OPENAI_URL, content=encoded, headers={"Content-Type": "application/json"}
                 )
         except (TimeoutError, httpx2.TimeoutException):
+            log.warning("propintel.model failure=model_timeout model=%s", self.model)
             raise ModelFailure("model_timeout", may_be_billed=True) from None
-        except httpx2.RequestError:
+        except httpx2.RequestError as error:
+            log.warning("propintel.model failure=model_unavailable model=%s error=%s", self.model, type(error).__name__)
             raise ModelFailure("model_unavailable") from None
         if response.status_code != 200:
-            raise ModelFailure("model_quota" if response.status_code == 429 else "model_unavailable")
+            reason = "model_quota" if response.status_code == 429 else "model_unavailable"
+            log.warning("propintel.model failure=%s model=%s status=%s %s", reason, self.model,
+                        response.status_code, _openai_error(response))
+            raise ModelFailure(reason)
         try:
-            return self._turn(response.json(), len(encoded))
+            turn = self._turn(response.json(), len(encoded))
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            log.warning("propintel.model failure=invalid_model_response model=%s", self.model)
             raise ModelFailure("invalid_model_response", may_be_billed=True) from None
+        if turn.error:
+            log.warning("propintel.model failure=%s model=%s reported=%s", turn.error, self.model, turn.model)
+        return turn
 
     def _turn(self, payload, request_bytes):
         usage = payload.get("usage") or {}

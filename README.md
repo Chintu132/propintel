@@ -29,6 +29,12 @@ writer DSNs, verified TLS for a remote database, and keep administrator
 credentials outside the runtime. Keep `PROPINTEL_ENABLE_LIVE_MODEL=0`
 for the recorded demo. Check `/health` before routing traffic.
 
+The public source is available. Candidate `5af30ea` passed 189 offline
+tests, the independently verified 20/20 live evaluation, and a local
+container smoke test. A hosted demo URL will be added after deployment
+and browser verification. The public demo uses recorded questions with
+the model key unset.
+
 ## Evaluation and CP2
 
 The offline evaluation uses all 20 cases and the separate miniature database.

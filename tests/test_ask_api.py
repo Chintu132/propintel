@@ -12,7 +12,7 @@ from fakes import FakeModel, answer, evidence_ids, factory_for, fmt_pct, last_re
 
 CONFIG = AIConfig(daily_usd=Decimal("1"), monthly_usd=Decimal("10"), input_usd_per_million=Decimal(1),
                   output_usd_per_million=Decimal(2), session_questions=3)
-TOP_KEYS = {"mode", "answer_markdown", "message", "evidence", "chart", "follow_ups", "usage", "trace_id", "suggestions"}
+TOP_KEYS = {"mode", "status", "answer_markdown", "message", "evidence", "chart", "follow_ups", "usage", "trace_id", "suggestions"}
 USAGE_KEYS = {"model_calls", "tool_calls", "input_tokens", "output_tokens", "cost_usd"}
 
 
@@ -62,7 +62,7 @@ def test_live_answer_has_the_contracted_shape(settings, clock, ai_clean, admin):
     assert client.get("/api/ask/status").json() == {"live": True, "budget": "available"}
     response = client.post("/api/ask", json={"question": "Which property has the lowest occupancy?"})
     body = response.json()
-    assert response.status_code == 200 and set(body) == TOP_KEYS and body["mode"] == "live"
+    assert response.status_code == 200 and set(body) == TOP_KEYS and body["mode"] == "live" and body["status"] == "answered"
     assert "lowest occupancy at" in body["answer_markdown"] and body["follow_ups"] == ["Why is it low?"]
     [evidence] = body["evidence"]
     assert {"evidence_id", "function", "rows", "definitions"} <= set(evidence) and evidence["function"] == "rank"

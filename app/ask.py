@@ -138,7 +138,7 @@ class AskService:
         return out[:4]
 
     def _unavailable(self, mode, message, question, evidence=None):
-        return {"mode": mode, "answer_markdown": message, "message": message, "evidence": evidence or [],
+        return {"mode": mode, "status": None, "answer_markdown": message, "message": message, "evidence": evidence or [],
                 "chart": None, "follow_ups": [], "usage": dict(EMPTY_USAGE), "trace_id": None,
                 "suggestions": self._suggestions(question)}
 
@@ -176,7 +176,9 @@ class AskService:
             trace_id = uuid4()
             await asyncio.to_thread(self._store, trace_id, session_id, question, result, evidence, result.chart,
                                     result.follow_ups)
-            return {"mode": "live", "answer_markdown": result.answer_markdown, "message": None,
+            # "answered" means every number in the text passed the grounding check; "tables_only" means
+            # the text was dropped and only the exact tool results are shown.
+            return {"mode": "live", "status": result.status, "answer_markdown": result.answer_markdown, "message": None,
                     "evidence": evidence, "chart": result.chart, "follow_ups": result.follow_ups, "usage": usage,
                     "trace_id": str(trace_id), "suggestions": []}
         await self._give_back(session_id)

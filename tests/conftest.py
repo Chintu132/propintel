@@ -1,10 +1,13 @@
 from contextlib import closing
 import os
+from uuid import uuid4
 
 import psycopg
+from psycopg import sql
 import pytest
 
 from app.config import Settings
+from data.seed import seed
 
 
 @pytest.fixture
@@ -47,3 +50,26 @@ def admin(local_database):
 def writer(settings):
     with closing(psycopg.connect(settings.writer_dsn)) as connection:
         yield connection
+
+
+@pytest.fixture
+def miniature(admin, local_database, settings):
+    name = "pi_test_" + uuid4().hex
+    database = sql.Identifier(name)
+    admin.autocommit = True
+    admin.execute(sql.SQL("CREATE DATABASE {}").format(database))
+    try:
+        admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database))
+        admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO propintel_reader").format(database))
+        with psycopg.connect(
+            **(local_database | {"dbname": name, "options": "-c statement_timeout=60000"}),
+            user="propintel_admin",
+            password=os.getenv("PROPINTEL_ADMIN_PASSWORD", "propintel-local-admin"),
+        ) as connection:
+            connection.execute("CREATE SCHEMA analytics")
+            connection.execute("GRANT USAGE ON SCHEMA analytics TO propintel_reader")
+            seed(connection, "mini-v1")
+            connection.commit()
+            yield connection, psycopg.conninfo.make_conninfo(settings.reader_dsn, dbname=name)
+    finally:
+        admin.execute(sql.SQL("DROP DATABASE {}").format(database))

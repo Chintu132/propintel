@@ -64,6 +64,23 @@ METRICS = {
         r"\b(?:make[ -]ready|open vacant[ -]units?|average open days|vacancy (?:age|duration)|completed (?:vacancy )?cycles?)\b"
     ),
 }
+REPORT_WORDS = frozenset(
+    "a an the in at for within property region id on as of specifically give show report count what "
+    "is are how many much has have their its s and with including if applicable any undefined "
+    "counts number numbers total totals remains already out next over too please tell me can could you".split()
+)
+RATE_WORDS = frozenset("rate ratio percent percentage numerator denominator".split())
+UNSUPPORTED_PROJECTION = re.compile(r"\b(?:delinquen\w*|make[ -]ready)\s+(?:rate|ratio|percent|percentage)\b")
+REPORT_METRIC_WORDS = {
+    "get_occupancy": RATE_WORDS | frozenset("occupancy occupied rentable unit units".split()),
+    "get_delinquency": frozenset(
+        "delinquency delinquent balance due unpaid outstanding charge charges receivable receivables usd cents".split()
+    ),
+    "get_renewals": RATE_WORDS | frozenset("renewal renewals renewed eligible lease leases expiring expirations window".split()),
+    "get_make_ready": frozenset(
+        "make-ready open vacant vacant-unit units unit age completed cycle cycles vacancy duration work average mean days".split()
+    ),
+}
 
 
 class ScopeRejected(ValueError):
@@ -77,6 +94,21 @@ class Request:
     property_id: str | None
     region: str | None
     window_days: int | None
+
+
+def supported_report(question, request):
+    """Limit evidence rendering to the fields of the requested standard metrics."""
+    text = DATE.sub(" ", question.casefold()).replace("%", " percent ")
+    if request.window_days is not None:
+        text = DURATION.sub(" ", text)
+    if not re.fullmatch(r"[a-z0-9\s,.'’?:-]+", text) or UNSUPPORTED_PROJECTION.search(text):
+        return False
+    words = set(re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", text))
+    scope = {value for value in (request.property_id, request.region) if value}
+    if not scope:
+        scope = {"all", "properties", "entire", "portfolio", "portfolio-wide"}
+    vocabulary = REPORT_WORDS.union(*(REPORT_METRIC_WORDS[metric] for metric in request.metrics))
+    return words <= vocabulary | scope
 
 
 def duration(question, metrics):

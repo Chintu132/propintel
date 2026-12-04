@@ -13,7 +13,9 @@ Unavailable or potentially truncated comparisons fail closed. For relevant
 paths the verifier reads only files under `eval/verified` on protected
 `main`, checks the exact head and report bytes, then runs the base branch's
 gate with protected fixture, case and label hashes and the reviewed prompt
-fingerprint. The separate status-only job publishes `propintel/cp2-trusted`
+fingerprint. Relevant changes also require the protected `eval/baseline.json`.
+The approved comparable baseline is 20/20. A missing, invalid, or incompatible
+baseline fails verification. The separate status-only job publishes `propintel/cp2-trusted`
 to the PR head SHA. [GitHub workflow trust guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) · [Commit comparison API](https://docs.github.com/en/rest/commits/commits#compare-two-commits) · [Commit status API](https://docs.github.com/en/rest/commits/statuses#create-a-commit-status)
 
 ## Owner configuration before use

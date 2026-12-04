@@ -1,0 +1,9 @@
+**
+!.dockerignore
+!Dockerfile
+!pyproject.toml
+!app/
+!app/**/*.py
+!app/recordings.json
+!app/static/
+!app/static/*

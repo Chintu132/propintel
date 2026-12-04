@@ -49,7 +49,9 @@ def main():
     try:
         paths = json.loads(args.paths.read_text(encoding="utf-8"))
         path = ROOT / "baseline.json"
-        baseline = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        baseline = json.loads(path.read_text(encoding="utf-8")) if live_required(paths) else None
+        if live_required(paths) and not isinstance(baseline, dict):
+            raise ValueError("Protected baseline must be an object")
     except (OSError, ValueError):
         parser.exit(1, "Protected baseline or changed paths could not be read\n")
     failures = verify(args.sha, paths, ROOT / "verified", baseline)

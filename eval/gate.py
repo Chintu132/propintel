@@ -19,6 +19,7 @@ RELEVANT = (
     "app/schemas.py", "app/config.py", "app/main.py", "app/db.py", "app/trace.py", "app/scope.py",
     "app/prompts/*", "prompts/*", "app/tools/*", "tools/*", "adapters/*",
     "sql/*", "data/*", "tests/fixtures/*", "pyproject.toml", ".env.example", "compose.yml",
+    "Dockerfile", ".dockerignore",
     "eval/cases.json", "eval/labels.json", "eval/*.py", "eval/baseline.json",
     ".github/workflows/*", ".github/actions/*",
 )

@@ -106,3 +106,21 @@ total inventory at request validation. Total-inventory counts or alternative
 denominators cause clarification before model or metric SQL execution.
 Mixed answers must cover explicitly requested occupancy fields. SQL business
 definitions, frozen inputs and the approved gate are unchanged.
+
+## Consolidated V1 verification
+
+The archived live run for `4c27fb3b67e95d9d43d4e4d051bfd439552a46ff`
+scored 19/20 and passed all critical cases. It failed the approved 20/20
+comparable baseline. The make-ready miss stopped at invalid tool arguments.
+The archive does not include the rejected arguments.
+
+The local V1 work adds the dashboard and recorded-question playback,
+requires all explicitly requested occupancy fields in mixed answers, and
+requires the checked-in approved baseline in protected CI for relevant
+changes. The recordings are selected examples from the historical
+miniature-fixture run. They do not establish acceptance for the local tree.
+
+Release remains on hold for passing exact-candidate live evidence,
+independent review, and owner approval. The checkout has no Git remote
+for verifying hosted CI or branch protections. Hosted live usage requires
+atomic usage limits before enablement.

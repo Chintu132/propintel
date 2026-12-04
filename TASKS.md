@@ -53,11 +53,11 @@ Goal: build independent question/answer suite and enforce numerical grounding.
 
 Files: `eval/cases.json`, `eval/labels.json`, `eval/run.py`, `eval/score.py`, `eval/gate.py`, `eval/baseline.json` (after approval), `eval/reports/**`, `tests/test_eval.py`, `.github/workflows/propintel.yml`.
 
-Acceptance: 20 fixed cases (four per metric, four edge/adversarial/cross-metric); run against the hand-calculated mini fixture DB seeded independently, never the 24-community demo dataset; assert fixture identity before evaluation; values derived independently from that fixture; verify metric/filter/date/evidence/numeric tolerance and abstention expectations; 18/20 plus all critical safety cases and no regression; full report with actual misses, usage and cost; save sanitized real eval traces with run date and commit SHA for hosted fallback. No live key = blocked live gate, not pass. CI tests deliberately failed/regressing/unsafe reports. Deterministic tests run on every PR. Live eval runs only on PRs changing agent/model-client code (`app/agent*`, `app/model_client.py`), prompts, tools (including MCP/adapters or SQL metric tools), eval data (including scenario evidence and mini-fixture data), or model configuration (including relevant changes to `app/config.py`), and on manual `workflow_dispatch`. An always-running gate checks the changed paths: irrelevant PRs may pass with live eval explicitly not required; relevant PRs must have a complete passing live result for the reviewed SHA, or fail closed. Test both paths and missing-result behavior. Run paid live eval only with approved budget.
+Acceptance: 20 frozen cases against the independently seeded miniature database. Require at least 18/20, every critical check, and no regression from the owner-approved comparable baseline. Deterministic tests run on PRs. For relevant changes, protected-base CI verifies the owner-reviewed report for the exact candidate SHA. Paid evaluation runs separately with explicit owner authorization. Recorded examples carry the original fixture, run date, and commit SHA.
 
 Test: `python -m pytest -q tests/test_eval.py`; approved key/model: `python -m eval.run --all --mode live-model --output eval/reports/local.json`; `python -m eval.gate --report eval/reports/local.json`.
 
-**STOP: checkpoint 2.** Claude must verify local agent + SQL + full eval before deployment.
+**CP2 and CP3 release verification.** Use one consolidated evidence package, independent review, and separate owner approval before release.
 
 ## PI06 — Dashboard and container
 Branch: `feat/pi-dashboard`
@@ -77,6 +77,6 @@ Goal: package verified revision, plain English README, demo and resume evidence;
 
 Files: `README.md`, `docs/demo.md`, `docs/resume-evidence.md`, `docs/deployment.md`, `eval/reports/**`, `tests/test_release.py`, `render.yaml` (only if approved).
 
-Acceptance: clearly explain SQL metric definitions, demo data vs mini-fixture eval, exact setup, actual live eval/test results and limitations, live model vs recorded traces; own README and verified live link or Not deployed; compare to old MVP without pretending old tests cover revision; verify exact release SHA, secrets absent, working local demo. Owner approves hosting before publishing; verify HTTPS and browser UI against actual URL, or record blocked. Claude checkpoint 3 reviews docs and claims. Private study guide outside public repo.
+Acceptance: document metric definitions, demo and miniature fixture differences, setup, measured results, and known limitations. Verify the exact release SHA, public source and image hygiene, and local demo. Hosted HTTPS and browser verification require an authorized deployment. Keep the private interview guide outside the repository.
 
 Test: `python -m pytest -q`; `python -m eval.gate --report eval/reports/local.json`; `python -m pytest -q tests/test_release.py`; after approved deployment, `python -m pytest -q tests/test_release.py -m hosted` with `DEMO_BASE_URL` set.

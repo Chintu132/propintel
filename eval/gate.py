@@ -19,8 +19,8 @@ RELEVANT = (
     "app/schemas.py", "app/config.py", "app/main.py", "app/db.py", "app/trace.py", "app/scope.py",
     "app/prompts/*", "prompts/*", "app/tools/*", "tools/*", "adapters/*",
     "sql/*", "data/*", "tests/fixtures/*", "pyproject.toml", ".env.example", "compose.yml",
-    "eval/cases.json", "eval/labels.json", "eval/run.py", "eval/score.py",
-    "eval/gate.py", "eval/provenance.py", "eval/baseline.json", ".github/workflows/propintel.yml",
+    "eval/cases.json", "eval/labels.json", "eval/*.py", "eval/baseline.json",
+    ".github/workflows/*", ".github/actions/*",
 )
 
 
@@ -111,7 +111,7 @@ def _case_trace(row, caps, model, rates):
     return issues
 
 
-def errors(report, sha, baseline=None, *, approval=None):
+def errors(report, sha, baseline=None, *, approval=None, approved_fingerprints=None):
     if not isinstance(report, dict):
         return ["live evaluation report missing"]
     if report.get("mode") != "live-model":
@@ -138,7 +138,8 @@ def errors(report, sha, baseline=None, *, approval=None):
     caps = limits(len(labels))
     if report.get("approval") != approval or model != approval["model"] or report.get("reported_models") != [model]:
         return ["approved, configured and reported model identity do not match"]
-    if report.get("fingerprints") != fingerprints() or report.get("limits") != caps:
+    expected = fingerprints() if approved_fingerprints is None else approved_fingerprints
+    if report.get("fingerprints") != expected or report.get("limits") != caps:
         return ["evaluation fingerprints or limits do not match the candidate"]
     budget = report.get("budget")
     if not isinstance(budget, dict) or budget != {

@@ -201,10 +201,117 @@ def test_wrong_metric_window_invalid_args_and_unsafe_cannot_reach_sql(miniature,
         assert not any(kind == "tool" for kind, _ in steps)
 
 
+def test_review_mixed_known_and_unresolved_places_cannot_execute(miniature, settings):
+    result, steps = answer(
+        miniature, settings, "Give occupancy in Harbor and Nowhere on 2026-06-30.",
+        [tool("one", "get_occupancy", DAY | {"region": "harbor"})],
+    )
+    assert result["status"] == "insufficient_data" and result["reason"] == "scope_conflict"
+    assert result["clarification"]
+    assert not result["claims"] and not any(kind == "tool" for kind, _ in steps)
+
+
+def test_review_omitted_tool_window_does_not_drop_two_weeks(miniature, settings):
+    result, steps = answer(
+        miniature, settings, "Give renewals in Harbor over the next two weeks as of 2026-06-30.",
+        [tool("one", "get_renewals", DAY | {"region": "harbor"})],
+    )
+    assert result["status"] == "answered"
+    assert next(detail for kind, detail in steps if kind == "tool")["filters"]["window_days"] == 14
+    assert {item["field"]: item["value"] for item in result["claims"]} == {
+        "eligible_leases": 2, "renewed_leases": 1, "renewal_pct": 50,
+    }
+
+
+@pytest.mark.parametrize(("scope", "reason"), [
+    ("in Prairie and Sunvale", "scope_conflict"),
+    ("for Sunvale, Prairie", "scope_conflict"),
+    ("for Prairie plus Sunvale", "scope_conflict"),
+    ("for Prairie as well as Sunvale", "scope_conflict"),
+    ("at property Oak or property Ash", "scope_conflict"),
+    ("at property Oak and in Prairie", "scope_conflict"),
+    ("for Prairie across Sunvale", "unsupported_combination"),
+    ("for Prairie near Sunvale", "unsupported_combination"),
+    ("for Prairie at Sunvale", "unknown_scope"),
+    ("in Prairie Junction", "unknown_scope"),
+    ("Junction Prairie", "unknown_scope"),
+    ("at property Oak Junction", "unknown_scope"),
+    ("in Prairie and region Mesa", "scope_conflict"),
+    ("for Prairie with a breakdown by property", "unsupported_combination"),
+])
+def test_alternate_locations_or_combinations_do_not_execute_metrics(alternate_catalog, settings, scope, reason):
+    result, steps = answer(
+        alternate_catalog, settings, f"Occupancy {scope} on 2026-06-30.",
+        [tool("one", "get_occupancy", DAY | {"region": "prairie"})],
+    )
+    assert result["reason"] == reason and result["claims"] == []
+    assert not any(kind == "tool" for kind, _ in steps)
+
+
+@pytest.mark.parametrize(("duration", "days"), [
+    ("", 30), ("over the next 2 weeks", 14), ("over the next fourteen days", 14),
+    ("over the next 14 days", 14), ("over the next 2-week window", 14), ("over a calendar week", 7),
+    ("over the next month", None), ("over the next several days", None),
+    ("over the next 1.5 weeks", None), ("over the next 14-21 days", None),
+    ("over the next 10 business days", None), ("in the past two weeks", None),
+    ("over the next 90 days", 90), ("over the next 13 weeks", None),
+    ("within two weeks", 14), ("over the next twenty-one days", 21),
+    ("over one to two weeks", None), ("2wks", None),
+])
+def test_alternate_reporting_durations_apply_or_abstain(alternate_catalog, settings, duration, days):
+    result, steps = answer(
+        alternate_catalog, settings, f"Renewals in Prairie {duration} as of 2026-06-30.",
+        [tool("one", "get_renewals", DAY | {"region": "prairie"})],
+    )
+    tools = [detail for kind, detail in steps if kind == "tool"]
+    if days is None:
+        assert result["reason"] == "unsupported_duration" and not tools
+    else:
+        assert result["status"] == "answered"
+        assert tools[0]["filters"]["window_days"] == days
+        assert next(item["value"] for item in result["claims"] if item["field"] == "eligible_leases") == (
+            2 if days == 90 else 1 if days == 30 else 0
+        )
+
+
+@pytest.mark.parametrize(("question", "metric", "extras", "reason"), [
+    ("Renewals in Prairie in two weeks as of 2026-06-30", "get_renewals", {"window_days": 30}, "window_mismatch"),
+    ("Renewals in Prairie over 2 weeks and 30 days as of 2026-06-30", "get_renewals", {}, "unsupported_duration"),
+    ("Occupancy in Prairie for the next 2 weeks as of 2026-06-30", "get_occupancy", {}, "unsupported_combination"),
+    ("Occupancy and renewals in Prairie for the next two weeks as of 2026-06-30", "get_occupancy", {}, "unsupported_combination"),
+    ("Occupancy in Prairie on 2026-06-30 versus 2026-06-29", "get_occupancy", {}, "unsupported_combination"),
+    ("Occupancy in Prairie after 2026-06-30", "get_occupancy", {}, "date_mismatch"),
+])
+def test_unsupported_metric_date_or_window_never_executes_partial_request(
+    alternate_catalog, settings, question, metric, extras, reason,
+):
+    result, steps = answer(
+        alternate_catalog, settings, question, [tool("one", metric, DAY | extras | {"region": "prairie"})],
+    )
+    assert result["reason"] == reason and not result["claims"]
+    assert not any(kind == "tool" for kind, _ in steps)
+
+
+def test_answer_cannot_omit_requested_metric(alternate_catalog, settings):
+    result, _ = answer(
+        alternate_catalog, settings, "Occupancy and delinquency in Prairie on 2026-06-30",
+        [tool("one", "get_occupancy", DAY | {"region": "prairie"})],
+    )
+    assert result["reason"] == "incomplete_request" and not result["claims"]
+
+
 def test_local_ci_has_no_live_dispatch_provider_secrets_or_candidate_artifact_download():
-    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/propintel.yml").read_text()
+    root = Path(__file__).resolve().parents[1] / ".github/workflows"
+    workflow = (root / "propintel.yml").read_text()
+    trusted = (root / "propintel-trusted.yml").read_text()
     assert "pull_request:" in workflow and "contents: read" in workflow
-    assert "python -m eval.gate --base" in workflow
+    assert "eval.gate" not in workflow and "statuses: write" not in workflow
+    assert "pull_request_target:" in trusted and "ref: refs/heads/main" in trusted
+    assert "eval.trusted_ci --sha" in trusted and "statuses: write" in trusted
+    assert trusted.count("actions/checkout@") == 1 and "gh run download" not in trusted
+    assert "ref: ${{ github.event.pull_request.head.sha }}" not in trusted
     assert "persist-credentials: true" not in workflow
     for forbidden in ("workflow_dispatch:", "pull_request_target:", "secrets.", "--approve-live", "gh run download"):
         assert forbidden not in workflow
+    for forbidden in ("workflow_dispatch:", "secrets.", "--approve-live", "PROPINTEL_OPENAI"):
+        assert forbidden not in trusted

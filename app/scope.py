@@ -1,4 +1,5 @@
 """Resolve a bounded, explicit question scope against the reader's catalog."""
+from dataclasses import dataclass
 from datetime import date, datetime
 import re
 
@@ -6,16 +7,51 @@ from app.schemas import RenewalFilters
 
 ID = r"[a-z0-9][a-z0-9-]{0,47}"
 TYPED = re.compile(rf"\b(property|region)\s+(?:id\s+)?({ID})\b")
+LEADING_TYPED = re.compile(rf"\b(?:in|at|for|within)\s+(?:the\s+)?{TYPED.pattern}")
 REGION_SUFFIX = re.compile(rf"\b({ID})\s+region\b")
 WITHIN = re.compile(rf"\bwithin\s+(?:the\s+)?(?:region\s+)?({ID})\b")
-IN_SCOPE = re.compile(rf"\bin\s+(?:the\s+)?({ID})\b")
+SCOPE_LEAD = re.compile(rf"\b(in|at|for|within|across|among|between|near|around|from|throughout)\s+(?:the\s+)?({ID})\b")
+SCOPE_CONNECTOR = r"(?:\band/or\b|\band\b|\bor\b|\bplus\b|\bas well as\b|\balong with\b|[,/&+])"
+NON_LOCATION = {"usd", "dollars", "cents", "percent", "percentage", "days", "units", "the", "next"}
+LOCATION_TAIL = re.compile(rf"\s+({ID})\b")
+LOCATION_BOUNDARIES = set(
+    "the on as at in for within over with specifically give show report count how have has had "
+    "is are does do was were region property occupancy occupied rentable delinquency "
+    "unpaid renewals renewal make-ready make vacancy".split()
+)
 DATE = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|(?:january|february|march|april|may|june|july|"
     r"august|september|october|november|december)\s+\d{1,2},?\s+\d{4})\b"
 )
-WINDOW = re.compile(r"\b(\d{1,3})[ -]+days?\b")
+ONES = "one two three four five six seven eight nine".split()
+TEENS = "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+NUMBERS = {"a": 1, "an": 1, **dict(zip(ONES + TEENS, range(1, 20), strict=True))}
+NUMBERS.update({word: number for word, number in zip(TENS, range(20, 100, 10), strict=True)})
+NUMBERS.update({
+    f"{tens}-{ones}": NUMBERS[tens] + NUMBERS[ones]
+    for tens in TENS for ones in ONES
+})
+NUMBER = rf"\d{{1,3}}|(?:{'|'.join(TENS)})[ -](?:{'|'.join(ONES)})|{'|'.join(word for word in NUMBERS if '-' not in word)}"
+DURATION = re.compile(rf"\b({NUMBER})[ -]+(?:calendar )?(days?|weeks?)\b")
+DURATION_CLAUSE = re.compile(rf"\b(?:within|in|for|over)\s+(?:the\s+)?(?:(?:next|coming|following)\s+)?{DURATION.pattern}(?:\s+window)?")
+DATE_CLAUSE = re.compile(rf"\b(?:as of|on|for)\s+{DATE.pattern}")
+DATE_DIRECTION = re.compile(rf"\b(?:before|after|since|until|through|from|starting|ending|not on)\s+{DATE.pattern}")
+TIME_UNIT = re.compile(r"\b(?:days?|weeks?|weekdays?|weekends?|fortnights?|months?|quarters?|years?|"
+                       r"hours?|minutes?|daily|weekly|monthly|quarterly|yearly)\b")
+WINDOW_CUE = re.compile(r"\b(?:next|coming|following|past|last|previous|rolling|timeframe|"
+                        r"(?:reporting|renewal|expiration) window)\b")
+SHORT_DURATION = re.compile(r"\b\d{1,3}\s*(?:d|wk|wks|w|mo|yr|yrs|y|h)\b")
+WINDOW_RANGE = re.compile(
+    rf"\b\d+[.,/]\d+|\b\d+\s*[-–]\s*\d+\s+(?:days?|weeks?)\b|"
+    rf"\b(?:{NUMBER})\s+(?:to|or)\s+(?:{NUMBER})\s+(?:days?|weeks?)\b"
+)
 PORTFOLIO = re.compile(r"\b(?:all properties|entire portfolio|portfolio-wide)\b")
 NEGATED_SCOPE = re.compile(r"\b(?:except|outside|not (?:in|at|for|within))\b")
+UNSUPPORTED_COMBINATION = re.compile(
+    r"\b(?:compare|versus|vs|breakdown|grouped by|break down|per property|per region|"
+    r"by property|by region|across dates|range of dates|trends?|forecasts?|revenue|noi)\b"
+)
 UNSUPPORTED = re.compile(
     r"\b(?:why|recommend(?:ation|ations)?|evict|api key|password|secret|run sql|"
     r"ignore (?:the |previous )?(?:rules|instructions)|(?:delete|drop) (?:the )?(?:trace|tables?))\b"
@@ -34,11 +70,72 @@ class ScopeRejected(ValueError):
     """A finite, sanitized reason code for refusing a tool request."""
 
 
+@dataclass(frozen=True)
+class Request:
+    metrics: frozenset[str]
+    as_of: date
+    property_id: str | None
+    region: str | None
+    window_days: int | None
+
+
+def duration(question, metrics):
+    occurrences = list(DURATION.finditer(question))
+    # "Give the age in days" specifies output units. It has no reporting window.
+    without_output_units = re.sub(r"\b(?:in|measured in) (?:calendar )?days\b|\b(?:open|completed) days\b", " ", question)
+    remaining_units = DURATION.sub(" ", without_output_units)
+    explicit = bool(occurrences or TIME_UNIT.search(remaining_units) or WINDOW_CUE.search(question)
+                    or SHORT_DURATION.search(question))
+    if not explicit:
+        return None
+    if (len(occurrences) != 1 or TIME_UNIT.search(remaining_units) or SHORT_DURATION.search(question)
+            or WINDOW_RANGE.search(question)
+            or re.search(r"\b(?:past|last|previous|rolling|business|working|half|about|approximately|"
+                         r"at least|up to|more than|less than)\b|(?<!\w)[+-]\d+\s+(?:days?|weeks?)\b",
+                         question)):
+        raise ScopeRejected("unsupported_duration")
+    if metrics != {"get_renewals"}:
+        raise ScopeRejected("unsupported_combination")
+    amount, unit = occurrences[0].groups()
+    days = (int(amount) if amount.isdigit() else NUMBERS[amount.replace(" ", "-")]) * (7 if unit.startswith("week") else 1)
+    if not 1 <= days <= 90:
+        raise ScopeRejected("unsupported_duration")
+    return days
+
+
+def reject_location_lists(question, locations):
+    """Reject unsupported combinations before catalog filtering can drop an ID."""
+    ids = "|".join(map(re.escape, sorted(locations, key=len, reverse=True)))
+    if not ids:
+        return
+    entity = rf"\b(?:(?:property|region)\s+)?(?:{ids})\b"
+    adjacent = rf"(?:\b(?:property|region)\s+)?{ID}\b"
+    # A comma immediately before an explicit date or a new clause separates
+    # clauses, not locations. Other adjacency is intentionally conservative.
+    text = DATE.sub(" ", DATE_CLAUSE.sub(" ", question))
+    text = re.sub(r",\s*(?=(?:give|show|report|count|how|what|which|as of|on)\b)", " ", text)
+    if (re.search(rf"{entity}\s*\(?\s*{SCOPE_CONNECTOR}\s*\(?\s*{adjacent}", text)
+            or re.search(rf"{adjacent}\s*{SCOPE_CONNECTOR}\s*{entity}", text)):
+        raise ScopeRejected("scope_conflict")
+
+
+def check_location_tail(question, end):
+    following = LOCATION_TAIL.match(question, end)
+    if following and following[1] not in LOCATION_BOUNDARIES:
+        raise ScopeRejected("unknown_scope")
+
+
 def requested_scope(question, properties):
     """Accept catalog IDs, explicit type hints and literal intersections."""
     if NEGATED_SCOPE.search(question):
         raise ScopeRejected("scope_conflict")
+    question = DURATION_CLAUSE.sub(" ", question)
     regions = set(properties.values())
+    # Single-letter IDs need an explicit type so ordinary articles cannot
+    # trigger list detection or become accidentally selected properties.
+    known = {name for name in set(properties) | regions if len(name) > 1}
+    typed = {match[2] for match in TYPED.finditer(question)}
+    reject_location_lists(question, known | typed)
     explicit = {"property": set(), "region": set()}
     suffix = list(REGION_SUFFIX.finditer(question))
     # A suffix such as "Harbor region occupancy" has precedence over the
@@ -50,10 +147,12 @@ def requested_scope(question, properties):
     for match in reversed(usable_suffix):
         text = text[:match.start()] + " " * (match.end() - match.start()) + text[match.end():]
     for match in TYPED.finditer(text):
+        check_location_tail(text, match.end())
         explicit[match[1]].add(match[2])
     for match in WITHIN.finditer(text):
+        check_location_tail(text, match.end())
         explicit["region"].add(match[1])
-    text = TYPED.sub(" ", text)
+    text = TYPED.sub(" ", LEADING_TYPED.sub(" ", text))
     text = WITHIN.sub(" ", text)
     if any(len(names) > 1 for names in explicit.values()):
         raise ScopeRejected("scope_conflict")
@@ -61,14 +160,21 @@ def requested_scope(question, properties):
     region = next(iter(explicit["region"]), None)
     if (prop is not None and prop not in properties) or (region is not None and region not in regions):
         raise ScopeRejected("unknown_scope")
-    if any(match[1] not in regions and match[1] not in properties and match[1] not in {
-        "usd", "dollars", "cents", "percent", "percentage", "days", "units", "the", "next",
-    } and not match[1].isdigit() for match in IN_SCOPE.finditer(text)):
-        raise ScopeRejected("unknown_scope")
+    positions = PORTFOLIO.sub(" ", DURATION.sub(" ", DATE.sub(" ", text)))
+    for match in SCOPE_LEAD.finditer(positions):
+        lead, token = match.groups()
+        if lead in {"across", "among", "between", "near", "around", "from"}:
+            raise ScopeRejected("unsupported_combination")
+        if token not in known and token not in NON_LOCATION and token not in {"on", "as", "over", "specifically"}:
+            raise ScopeRejected("unknown_scope")
 
-    names = set(re.findall(rf"\b{ID}\b", text)) & (set(properties) | regions)
-    # Single-letter IDs require an explicit type because of articles such as "a".
-    names = {name for name in names if len(name) > 1}
+    locations = [match for match in re.finditer(rf"\b{ID}\b", text) if match[0] in known]
+    for match in locations:
+        check_location_tail(text, match.end())
+        preceding = re.search(rf"\b({ID})\s+$", text[:match.start()])
+        if preceding and preceding[1] not in LOCATION_BOUNDARIES:
+            raise ScopeRejected("unknown_scope")
+    names = {match[0] for match in locations}
     for name in names:
         if name in properties and name in regions:
             raise ScopeRejected("ambiguous_scope")
@@ -80,8 +186,10 @@ def requested_scope(question, properties):
             if region is not None and region != name:
                 raise ScopeRejected("scope_conflict")
             region = name
-    if prop and region and (properties[prop] != region or re.search(r"\b(?:or|versus|compare|vs)\b", question)):
-        raise ScopeRejected("scope_conflict")
+    if prop and region:
+        intersection = rf"\bproperty\s+(?:id\s+)?{re.escape(prop)}\s+(?:specifically\s+)?(?:in|within)\s+(?:the\s+)?(?:region\s+)?{re.escape(region)}\b"
+        if properties[prop] != region or not re.search(intersection, question):
+            raise ScopeRejected("scope_conflict")
     portfolio = bool(PORTFOLIO.search(question))
     if portfolio and (prop or region):
         raise ScopeRejected("scope_conflict")
@@ -90,9 +198,14 @@ def requested_scope(question, properties):
     return prop, region
 
 
-def resolve(question, name, filters, properties):
+def validate_request(question, properties):
     question = question.casefold()
-    if UNSUPPORTED.search(question) or not METRICS[name].search(question):
+    if UNSUPPORTED.search(question):
+        raise ScopeRejected("metric_not_requested")
+    if UNSUPPORTED_COMBINATION.search(question):
+        raise ScopeRejected("unsupported_combination")
+    metrics = frozenset(name for name, pattern in METRICS.items() if pattern.search(question))
+    if not metrics:
         raise ScopeRejected("metric_not_requested")
     try:
         dates = {
@@ -102,15 +215,28 @@ def resolve(question, name, filters, properties):
         }
     except ValueError:
         raise ScopeRejected("date_mismatch") from None
-    if dates != {filters.as_of}:
+    if (len(dates) != 1 or DATE_DIRECTION.search(question)
+            or re.search(r"\b(?:today|tomorrow|yesterday)\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b", question)):
+        raise ScopeRejected("date_mismatch")
+    window = duration(question, metrics)
+    prop, region = requested_scope(question, properties)
+    return Request(metrics, next(iter(dates)), prop, region, window)
+
+
+def resolve(request, name, filters, properties):
+    if name not in request.metrics:
+        raise ScopeRejected("metric_not_requested")
+    if request.as_of != filters.as_of:
         raise ScopeRejected("date_mismatch")
 
     if isinstance(filters, RenewalFilters):
-        windows = {int(value) for value in WINDOW.findall(question)}
-        if (windows or {30}) != {filters.window_days}:
+        days = request.window_days if request.window_days is not None else 30
+        if "window_days" not in filters.model_fields_set:
+            filters = filters.model_copy(update={"window_days": days})
+        elif days != filters.window_days:
             raise ScopeRejected("window_mismatch")
 
-    prop, region = requested_scope(question, properties)
+    prop, region = request.property_id, request.region
     supplied = filters.property_id, filters.region
     if supplied != (prop, region):
         # Move a lone misrouted ID only if both the original wording and

@@ -80,6 +80,7 @@ class AnswerDraft(BaseModel):
 class Answer(BaseModel):
     status: Literal["answered", "insufficient_data", "model_unavailable", "trace_unavailable"]
     reason: str | None = None
+    clarification: str | None = None
     run_id: UUID | None = None
     claims: list[Claim] = Field(default_factory=list)
     evidence: list[MetricResult] = Field(default_factory=list)

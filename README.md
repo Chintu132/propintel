@@ -7,6 +7,7 @@ From this directory in PowerShell, using an activated Python virtual environment
 ```powershell
 docker compose up -d --wait db
 python -m pip install -e '.[dev]'
+python -m data.seed --reset-demo
 python -m pytest -q
 $env:PROPINTEL_READER_DSN = 'postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55432/propintel'
 $env:PROPINTEL_WRITER_DSN = 'postgresql://propintel_writer:propintel-local-writer@127.0.0.1:55432/propintel'
@@ -16,3 +17,24 @@ python -m uvicorn app.main:app --host 127.0.0.1
 Request `http://127.0.0.1:8000/health`. The endpoint returns HTTP 200 after both runtime roles pass readiness, or HTTP 503 when the database checks fail. The example passwords are for disposable local use. The tests use the local Compose database and a separate administrator for test setup. Set `PROPINTEL_DB_PORT` in the test shell if you override the local port.
 
 Run `docker compose down` to stop the project while retaining local data.
+
+## Evaluation and CP2
+
+The offline evaluation uses all 20 cases and the separate miniature database.
+After following the [miniature database setup](docs/data-dictionary.md), run:
+
+```powershell
+$env:PROPINTEL_READER_DSN = 'postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55433/propintel'
+$env:PROPINTEL_WRITER_DSN = 'postgresql://propintel_writer:propintel-local-writer@127.0.0.1:55433/propintel'
+python -m eval.run --all --mode offline --output '../propintel-cp2-offline.json'
+```
+
+The offline model exercises tool selection as scripted and checks the actual
+SQL results against independent expected answers. Live evaluation measures
+the provider's own tool selection and grounding. Relevant PRs require a
+passing live report for their exact head commit. A manual live evaluation
+requires a clean checkout, an explicitly enabled provider, an approved pinned
+model and budget, and per-token rate inputs. The budget check is an estimate.
+The GitHub workflow requires separately configured protected environment
+credentials when an owner chooses to enable it. No live evaluation has been
+authorized at this checkpoint.

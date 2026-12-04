@@ -69,7 +69,13 @@ LIVE_ANSWER = {
         "definitions": [{"id": "occupancy_pct", "label": "Physical occupancy", "definition": "Occupied over rentable."}]}],
     "chart": {"evidence_id": "ev-test", "type": "line", "x": "month", "y": "occupancy_pct", "title": "Occupancy"},
     "follow_ups": ["How about Lakeshore?"],
-    "usage": {"model_calls": 2},
+    "usage": {"model_calls": 2, "tool_calls": 3, "input_tokens": 100, "output_tokens": 50, "cost_usd": 0.001},
+    "message": None, "trace_id": "t-1", "suggestions": [],
+}
+OFFLINE = {
+    "mode": "unavailable", "answer_markdown": "Live AI is off.", "message": "Live AI is off.", "evidence": [], "chart": None,
+    "follow_ups": [], "usage": {}, "trace_id": None,
+    "suggestions": [{"label": "Properties needing attention", "path": "/api/watchlist"}],
 }
 
 
@@ -107,21 +113,40 @@ def test_portfolio_and_property_flow(page, base_url):
 
 
 def test_ask_shows_analysis_and_live_answer(page, base_url):
-    answers = [{"mode": "unavailable", "answer_markdown": "", "evidence": [], "follow_ups": []}, LIVE_ANSWER]
+    answers = [OFFLINE, LIVE_ANSWER]
     page.route("**/api/ask", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answers.pop(0))))
+    page.route("**/api/recorded", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(
+        [{**LIVE_ANSWER, "mode": "recorded", "question": "A saved question about Cedar Commons"}])))
     page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#ask-status:not(:has-text('Checking'))")
+    page.click("text=A saved question about Cedar Commons")
+    page.wait_for_selector("text=Recorded answer")
     page.click("text=Which properties need attention this month and why?")
     page.wait_for_selector(".badge.mode.warn")
     page.click(".offer .btn")
     page.wait_for_selector(".badge.mode.analysis")
-    assert "flags across" in page.inner_text(".msg.bot >> nth=1")
+    assert "flags across" in page.inner_text(".msg.bot >> nth=2")
     page.fill("#ask-input", "Why did Cedar Commons occupancy drop?")
     page.click("button:has-text('Ask')")
     page.wait_for_selector(".badge.mode.live")
-    assert page.locator(".msg.bot >> nth=2 >> script").count() == 0
-    page.click(".msg.bot >> nth=2 >> summary:has-text('Evidence')")
-    assert "ev-test" in page.inner_text(".msg.bot >> nth=2")
+    assert page.locator(".msg.bot >> nth=3 >> script").count() == 0
+    page.click(".msg.bot >> nth=3 >> summary:has-text('Evidence')")
+    assert "ev-test" in page.inner_text(".msg.bot >> nth=3")
     assert page.locator(".chips.follow button").count() >= 1
+    assert page.problems == []
+
+
+def test_ask_against_the_real_server(page, base_url):
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#ask-status:not(:has-text('Checking'))")
+    status = page.inner_text("#ask-status")
+    assert status.startswith("Live AI")
+    page.fill("#ask-input", "Rank properties by delinquency")
+    page.click("button:has-text('Ask')")
+    page.wait_for_selector(".msg.bot .badge.mode")
+    if "offline" in page.inner_text(".msg.bot").lower() or "allowance" in page.inner_text(".msg.bot").lower() or "limit" in page.inner_text(".msg.bot").lower():
+        page.click(".offer .btn >> nth=0")
+        page.wait_for_selector(".badge.mode.analysis")
     assert page.problems == []
 
 
@@ -135,6 +160,18 @@ def test_report_download(page, base_url):
     assert text.startswith("# Monthly operations report, Jun 2026")
     assert "## Needs attention" in text
     assert page.problems == []
+
+
+def test_phone_shows_community_cards(browser, base_url):
+    context = browser.new_context(viewport={"width": 375, "height": 812})
+    page = context.new_page()
+    page.goto(base_url)
+    page.wait_for_selector(".prop-card")
+    assert page.locator(".prop-card").count() == 24
+    assert not page.locator(".property-table").is_visible()
+    page.click(".prop-card a:has-text('Harbor Point')")
+    page.wait_for_selector("h1:has-text('Harbor Point')")
+    context.close()
 
 
 def test_mobile_has_no_sideways_scroll(browser, base_url):

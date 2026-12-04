@@ -256,3 +256,17 @@ td.nowrap { white-space: nowrap; }
 }
 .nowrap { white-space: nowrap; }
 @media (min-width: 1000px) { .page-property .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.property-cards { display: none; }
+.prop-cards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.prop-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; }
+.prop-card .flag-head { margin-bottom: 0; justify-content: space-between; }
+.prop-card p { margin: 0 0 6px; }
+.prop-card dl { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 2px 10px; margin: 0; font-size: 0.85rem; }
+.prop-card dt { color: var(--muted); }
+.prop-card dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .property-table { display: none; }
+  .property-cards { display: block; }
+  .prop-card dl { grid-template-columns: 1fr auto; }
+}

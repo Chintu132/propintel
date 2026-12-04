@@ -8,7 +8,7 @@ export function kpiTile({ id, value, change, compareLabel, spark, sub }) {
   return h("article", { class: "kpi", title: def.definition || null },
     h("h3", { class: "kpi-label", text: def.label }),
     h("p", { class: "kpi-value", text: fmt(value, def.unit) }),
-    h("p", { class: "kpi-change" }, change === undefined || change === null
+    value === null || value === undefined ? null : h("p", { class: "kpi-change" }, change === undefined || change === null
       ? h("span", { class: "muted", text: "No prior month" })
       : [changeNode(change, def.unit, def.higher_is_better), compareLabel ? h("span", { class: "muted", text: ` ${compareLabel}` }) : null]),
     sub ? h("p", { class: "kpi-sub muted", text: sub }) : null,
@@ -89,7 +89,7 @@ export function flagCard(group, { link = true } = {}) {
     h("div", { class: "flag-head" },
       link ? propertyLink(group.id, group.name) : h("strong", { text: group.name }),
       h("span", { class: "muted", text: group.region }), severityPill(group.top)),
-    h("ul", { class: "reasons" }, group.flags.map((flag) => h("li", {}, flag.message))));
+    h("ul", { class: "reasons" }, group.flags.map((flag) => h("li", {}, flag.message, flag.next_step ? h("span", { class: "next-step muted" }, ` Next step: ${flag.next_step}`) : null))));
 }
 
 export function card(title, body, { actions, id, sub } = {}) {

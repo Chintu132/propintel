@@ -5,8 +5,9 @@ import { card, kpiTile, plainTable, flagCard } from "./components.js";
 import { drawChart, monthLabels, COLORS } from "./charts.js";
 import { section, monthPicker } from "./portfolio.js";
 
-const TILES = ["occupancy_pct", "leased_pct", "delinquency_pct", "collections_pct", "renewal_conversion_pct", "avg_turn_days", "vacant_not_ready_units", "avg_new_effective_rent"];
-const TREND_IDS = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal_conversion_pct", "avg_turn_days", "avg_new_effective_rent"];
+const TILES = ["occupancy_pct", "leased_pct", "delinquency_pct", "collections_pct", "renewal_conversion_3m_pct", "avg_turn_days", "vacant_not_ready_units", "avg_new_effective_rent"];
+const SAMPLE_IDS = ["renewal_conversion_3m_pct", "avg_turn_days"];
+const TREND_IDS = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal_conversion_3m_pct", "avg_turn_days", "avg_new_effective_rent"];
 
 export function render(root, params) {
   const catalog = state.catalog;
@@ -53,12 +54,27 @@ export function render(root, params) {
     box.append(h("div", { class: "attention" }, h("h2", { text: "Needs attention" }), h("ul", { class: "flag-list" }, flagCard(mine, { link: false }))));
   });
 
-  section(tiles, load, (box, data) => {
+  const samples = () => api("metrics", { metric_ids: SAMPLE_IDS, level: "property", ids: id, month, components: true }).catch(() => null);
+  const FORMER = /(former|moved_out|past)/;
+  section(tiles, () => Promise.all([load(), samples()]), (box, [data, sample]) => {
+    const parts = sample?.rows?.[0]?.components || {};
     for (const rowId of TILES) {
       const row = data.rows.find((r) => r.metric === rowId);
-      if (!row) continue;
-      box.append(kpiTile({ id: rowId, value: row.value, change: row.previous_value === null ? null : row.change, compareLabel: "vs last month",
-        sub: row.portfolio_value === null || row.portfolio_value === undefined || row.unit === "count" ? "" : `Portfolio ${fmt(row.portfolio_value, row.unit)}` }));
+      if (!row) {
+        console.warn(`PropIntel: the community profile has no "${rowId}" measure`);
+        box.append(kpiTile({ id: rowId, value: null, change: null, sub: "n/a" }));
+        continue;
+      }
+      const notes = [];
+      if (row.unit !== "count" && row.portfolio_value !== null && row.portfolio_value !== undefined) notes.push(`Portfolio ${fmt(row.portfolio_value, row.unit)}`);
+      const den = row.denominator ?? parts[rowId]?.denominator;
+      if (SAMPLE_IDS.includes(rowId) && den !== undefined && den !== null) notes.unshift(`n=${whole(den)}${row.low_sample || parts[rowId]?.low_sample ? ", low sample" : ""}`);
+      else if (row.low_sample) notes.push("low sample");
+      if (rowId === "delinquency_pct") {
+        const split = delinquencySplit(data, row);
+        if (split) notes.push(split);
+      }
+      box.append(kpiTile({ id: rowId, value: row.value, change: row.previous_value === null ? null : row.change, compareLabel: "vs last month", sub: notes.join(" \u00B7 ") }));
     }
   });
 
@@ -177,4 +193,14 @@ export function drawChanged(data, from, to) {
     ] }));
   }
   return out;
+}
+
+// Current versus former resident delinquency, when the API provides it.
+function delinquencySplit(data, row) {
+  const find = (word) => data.rows.find((r) => /delinq/.test(r.metric) && r.metric.includes(word));
+  const current = find("current"), former = find("former");
+  const cur = current ? current.value : (row.current_pct ?? row.current ?? null);
+  const form = former ? former.value : (row.former_pct ?? row.former ?? null);
+  if (cur === null || cur === undefined || form === null || form === undefined) return "";
+  return `Current residents ${fmt(cur, "pct")}, former ${fmt(form, "pct")}`;
 }

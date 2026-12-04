@@ -185,9 +185,10 @@ function usageNote(usage) {
   if (!usage || typeof usage !== "object") return null;
   const parts = [];
   for (const [key, value] of Object.entries(usage)) {
-    if (typeof value !== "number") continue;
-    if (key === "model_calls" && value > 0) parts.push(`${value} model call${value === 1 ? "" : "s"}`);
-    else if (key === "cost_usd" && value > 0) parts.push(`$${value.toFixed(4)}`);
+    const number = typeof value === "number" ? value : parseFloat(value);
+    if (Number.isNaN(number)) continue;
+    if (key === "model_calls" && number > 0) parts.push(`${number} model call${number === 1 ? "" : "s"}`);
+    else if (key === "cost_usd" && number > 0) parts.push(`$${number.toFixed(4)}`);
   }
   return parts.length ? h("span", { class: "muted small", text: parts.join(" · ") }) : null;
 }

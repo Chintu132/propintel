@@ -5,7 +5,7 @@ import { card, kpiTile, sortableTable, flagCard, severityPill } from "./componen
 import { drawChart, monthLabels, COLORS, SERIES } from "./charts.js";
 
 export const TILE_IDS = ["occupancy_pct", "leased_pct", "delinquency_pct", "collections_pct", "renewal_conversion_pct", "avg_turn_days", "avg_new_effective_rent"];
-const PROPERTY_METRICS = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal_conversion_pct", "avg_turn_days", "avg_new_effective_rent"];
+const PROPERTY_METRICS = ["occupancy_pct", "delinquency_pct", "collections_pct", "renewal_conversion_3m_pct", "avg_turn_days", "avg_new_effective_rent"];
 const REGION_METRICS = ["occupancy_pct", "leased_pct", "delinquency_pct", "collections_pct", "renewal_conversion_pct", "avg_turn_days"];
 
 // Run an async section loader and show a loading or error state in its container.
@@ -69,7 +69,7 @@ export function render(root) {
 
   // Property table (needs the watchlist for flag counts)
   section(table, () => Promise.all([
-    api("metrics", { metric_ids: PROPERTY_METRICS, month, group_by: "property" }),
+    api("metrics", { metric_ids: PROPERTY_METRICS, month, group_by: "property", components: true }),
     api("watchlist", { month }),
   ]), (box, [data, watch]) => drawProperties(box, data, watch));
 }
@@ -170,6 +170,18 @@ function drawRegions(box, data) {
         })))))));
 }
 
+const SAMPLE_METRICS = ["renewal_conversion_3m_pct", "avg_turn_days"];
+
+// A value with its sample size next to it for the measures that rest on few events.
+function sampleCell(row, id, def) {
+  const text = fmt(row[id], def.unit);
+  if (!SAMPLE_METRICS.includes(id)) return text;
+  const part = row.components?.[id];
+  const n = part?.denominator ?? row[`${id}_n`];
+  if (n === undefined || n === null) return text;
+  return h("span", {}, text, " ", h("span", { class: `sample${part?.low_sample ? " low" : ""}`, title: part?.low_sample ? "Low sample: few events behind this figure" : "Events behind this figure", text: `n=${whole(n)}` }));
+}
+
 function drawProperties(box, data, watch) {
   const flags = new Map();
   for (const f of watch.rows) {
@@ -183,7 +195,7 @@ function drawProperties(box, data, watch) {
   const metricCol = (id) => {
     const def = metric(id);
     return { key: id, label: def.label.replace("Average ", "Avg "), align: "right", title: def.definition, firstDir: def.higher_is_better === false ? "asc" : "desc",
-      render: (r) => fmt(r[id], def.unit) };
+      render: (r) => sampleCell(r, id, def) };
   };
   const columns = [
     { key: "rank", label: "#", sortable: false, render: (_r, i) => String(i + 1) },
@@ -231,7 +243,7 @@ function propertyCards(rows) {
         h("a", { href: `#/property/${r.id}`, class: "plink", text: r.name }),
         r.flagCount ? h("span", { class: `flag-count ${r.high ? "high" : "medium"}`, title: `${r.flagCount} flags`, text: `${r.flagCount} flag${r.flagCount === 1 ? "" : "s"}` }) : null),
       h("p", { class: "muted small", text: `${r.region} \u00B7 Class ${r.class} \u00B7 ${whole(r.units)} units` }),
-      h("dl", {}, PROPERTY_METRICS.flatMap((id) => [h("dt", { text: metric(id).label.replace("Average ", "Avg ") }), h("dd", { text: fmt(r[id], metric(id).unit) })])))));
+      h("dl", {}, PROPERTY_METRICS.flatMap((id) => [h("dt", { text: metric(id).label.replace("Average ", "Avg ") }), h("dd", {}, sampleCell(r, id, metric(id)))])))));
   };
   const picker = select(options, options[0].value, draw);
   draw(options[0].value);

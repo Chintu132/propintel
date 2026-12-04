@@ -6,7 +6,7 @@ import { monthPicker } from "./portfolio.js";
 
 const KPI_IDS = ["occupancy_pct", "leased_pct", "vacant_not_ready_units", "delinquency_pct", "collections_pct", "renewal_conversion_pct",
   "avg_renewal_increase_pct", "avg_turn_days", "avg_new_effective_rent", "concession_rate_pct", "move_ins", "move_outs"];
-const TABLE_IDS = ["occupancy_pct", "delinquency_pct", "renewal_conversion_pct", "avg_turn_days"];
+const TABLE_IDS = ["occupancy_pct", "delinquency_pct", "renewal_conversion_3m_pct", "avg_turn_days"];
 
 export function render(root) {
   const month = state.month;
@@ -31,7 +31,7 @@ async function build(month) {
   const [kpiData, watch, props] = await Promise.all([
     portfolioByMonth(KPI_IDS, first, month),
     api("watchlist", { month }),
-    api("metrics", { metric_ids: ["occupancy_pct", "delinquency_pct", "renewal_conversion_pct", "avg_turn_days"], month, group_by: "property" }),
+    api("metrics", { metric_ids: TABLE_IDS, month, group_by: "property" }),
   ]);
   const kpis = KPI_IDS.map((id) => {
     const def = metric(id);
@@ -44,7 +44,8 @@ async function build(month) {
 
   const sorted = [...props.rows].sort((a, b) => b.occupancy_pct - a.occupancy_pct);
   const regionRows = sorted;
-  const top = regionRows.slice(0, 5);
+  const flagged = new Set(groups.filter((g) => g.top === "high").map((g) => g.id));
+  const top = regionRows.filter((row) => !flagged.has(row.group_id)).slice(0, 5);
   const bottom = regionRows.slice(-5).reverse();
 
   const from = monthsBack(month, 3);
@@ -95,7 +96,7 @@ function draw(model) {
       model.groups.length ? h("ul", { class: "flag-list report-flags" }, model.groups.map((g) => h("li", { class: `flag-card ${g.top}` },
         h("div", { class: "flag-head" }, propertyLink(g.id, g.name), h("span", { class: "muted", text: g.region }), severityPill(g.top)),
         h("ul", { class: "reasons" }, g.flags.map((f) => h("li", { text: f.message })))))) : empty("No communities are flagged this month.")),
-    h("section", {}, h("h3", { text: "Strongest five communities by occupancy" }), rankTable(model.top, "Strongest five communities")),
+    h("section", {}, h("h3", { text: "Strongest five communities by occupancy" }), h("p", { class: "muted small", text: "Excluding communities that need attention." }), rankTable(model.top, "Strongest five communities")),
     h("section", {}, h("h3", { text: "Weakest five communities by occupancy" }), rankTable(model.bottom, "Weakest five communities")),
     h("section", {}, h("h3", { text: "Notable changes at flagged communities" }),
       h("p", { class: "muted small", text: `Movement from ${monthLabel(model.from)} to ${monthLabel(month)} for the five highest-priority communities.` }),
@@ -121,7 +122,7 @@ export function toMarkdown(m) {
     lines.push(`### ${g.name} (${g.region}, ${g.top} priority)`, "", ...g.flags.map((f) => `- ${f.message}`), "");
   }
   const ranked = (rows) => mdTable(["Community", ...TABLE_IDS.map((id) => metric(id).label)], rows.map((r) => [r.group_name, ...TABLE_IDS.map((id) => fmt(r[id], metric(id).unit))]));
-  lines.push("## Strongest five communities by occupancy", "", ranked(m.top), "");
+  lines.push("## Strongest five communities by occupancy", "", "Excluding communities that need attention.", "", ranked(m.top), "");
   lines.push("## Weakest five communities by occupancy", "", ranked(m.bottom), "");
   lines.push("## Notable changes at flagged communities", "", `Movement from ${monthLabel(m.from)} to ${monthLabel(m.month)}.`, "");
   if (!m.changes.length) lines.push("No notable changes to report.", "");

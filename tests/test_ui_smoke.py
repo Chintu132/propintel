@@ -152,6 +152,25 @@ def test_ask_against_the_real_server(page, base_url):
     assert page.problems == []
 
 
+def test_every_community_tile_exists_in_the_profile(base_url):
+    import re
+    source = (ROOT / "app" / "static" / "property.js").read_text(encoding="utf-8")
+    tiles = re.findall(r'"([a-z0-9_]+)"', re.search(r"const TILES = \[(.*?)\];", source, re.S).group(1))
+    assert tiles
+    with urlopen(f"{base_url}/api/property/cedar-commons", timeout=10) as response:
+        metrics = {row["metric"] for row in json.load(response)["rows"]}
+    assert set(tiles) <= metrics, f"missing from the profile: {set(tiles) - metrics}"
+
+
+def test_community_page_shows_every_tile(page, base_url):
+    page.goto(f"{base_url}/#/property/cedar-commons")
+    page.wait_for_selector("#prop-all table")
+    page.wait_for_selector(".kpi-grid .kpi")
+    assert page.locator(".kpi-grid .kpi").count() == 8
+    assert "n/a" not in page.inner_text(".kpi-grid")
+    assert page.locator(".kpi-label:has-text('Renewal conversion (3-month)')").count() == 1
+
+
 def test_report_download(page, base_url):
     page.goto(f"{base_url}/#/report")
     page.wait_for_selector("#download-md")

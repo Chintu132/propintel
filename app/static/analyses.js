@@ -14,6 +14,8 @@ export async function runAnalysis(spec) {
     case "rank": return rank(spec);
     case "changed": return changed(spec);
     case "compare": return compare(spec);
+    case "profile": return profile(spec);
+    case "path": return fromPath(spec);
     default: throw new Error("Unknown analysis");
   }
 }
@@ -119,6 +121,54 @@ export function describe(spec) {
     case "rank": return `${spec.order === "worst" ? "Weakest" : "Strongest"} communities by ${label(spec.metric_id).toLowerCase()}`;
     case "changed": return `What changed, ${monthLabel(spec.from)} to ${monthLabel(spec.to)}`;
     case "compare": return `${label(spec.metric_id)} by region`;
+    case "profile": return `${property(spec.id)?.name || spec.id} profile`;
+    case "path": return describePath(new URL(spec.path, "http://local").pathname);
     default: return "Analysis";
   }
 }
+
+async function profile({ id, month }) {
+  const data = await api(`property/${id}`, { month });
+  const name = data.property.name;
+  const body = table(["Measure", "This month", "Last month", "Change", "Portfolio"], data.rows.map((r) => [
+    r.label, fmt(r.value, r.unit), fmt(r.previous_value, r.unit), r.previous_value === null ? "" : fmtChange(r.change, r.unit),
+    r.unit === "count" ? "" : fmt(r.portfolio_value, r.unit)]));
+  const info = data.property;
+  return {
+    mode: "analysis",
+    answer_markdown: `**${name}** (${info.region}, Class ${info.class}, ${info.units} units, built ${info.year_built}), ${monthLabel(data.args.month)}\n\n${body}`,
+    evidence: [{ evidence_id: data.evidence_id, function: data.function, rows: data.rows, definitions: data.metric_definitions || [] }],
+    chart: null,
+    follow_ups: [{ text: `What changed at ${name}?`, spec: changedSpec("property", id, data.args.month) }],
+  };
+}
+
+// Turn an API path suggested by the server into one of the analyses above.
+export function specFromPath(path) {
+  const url = new URL(path, "http://local");
+  const q = (key) => url.searchParams.get(key);
+  const month = q("month") || q("to_month") || state.month;
+  const name = url.pathname.replace(/^\/api\//, "");
+  if (name === "watchlist") return { kind: "watchlist", month };
+  if (name === "rank" && q("metric_id")) {
+    return { kind: "rank", metric_id: q("metric_id"), order: q("order") || "worst", month, limit: Number(q("limit")) || 10, level: q("level") || "property" };
+  }
+  if (name === "what-changed" && q("from_month") && q("to_month")) {
+    return { kind: "changed", level: q("level") || "portfolio", ids: q("ids") || "", from: q("from_month"), to: q("to_month") };
+  }
+  if (name.startsWith("property/")) return { kind: "profile", id: decodeURIComponent(name.slice(9)), month };
+  return { kind: "path", path };
+}
+
+async function fromPath({ path }) {
+  const url = new URL(path, "http://local");
+  const params = Object.fromEntries(url.searchParams.entries());
+  const data = await api(url.pathname.replace(/^\/api\//, ""), params);
+  return {
+    mode: "analysis", answer_markdown: `Results for ${describePath(url.pathname)}.`,
+    evidence: [{ evidence_id: data.evidence_id, function: data.function, rows: data.rows || [], definitions: data.metric_definitions || [] }],
+    chart: null, follow_ups: [],
+  };
+}
+
+const describePath = (p) => p.replace(/^\/api\//, "").replace(/[-_/]/g, " ");

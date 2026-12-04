@@ -195,12 +195,45 @@ function drawProperties(box, data, watch) {
       value: (r) => r.high * 100 + r.flagCount,
       render: (r) => r.flagCount ? h("span", { class: `flag-count ${r.high ? "high" : "medium"}`, title: `${r.flagCount} flag${r.flagCount === 1 ? "" : "s"}${r.high ? `, ${r.high} high priority` : ""}`, text: String(r.flagCount) }) : h("span", { class: "muted", text: "–" }) },
   ];
-  box.append(sortableTable({ columns, rows, sortKey: "occupancy_pct", sortDir: "desc", caption: "Communities ranked by the selected column",
+  const wide = h("div", { class: "property-table" }, sortableTable({ columns, rows, sortKey: "occupancy_pct", sortDir: "desc", caption: "Communities ranked by the selected column",
     onRow: (row) => { location.hash = `#/property/${row.id}`; } }));
+  box.append(wide, propertyCards(rows));
 }
 
 function definitions() {
   return h("details", { class: "card defs" }, h("summary", { text: "How each measure is defined" }),
     h("dl", {}, state.catalog.metric_definitions.flatMap((m) => [h("dt", { text: m.label }), h("dd", { text: m.definition })])),
     h("p", { class: "muted small", text: "Portfolio and region figures are always total numerators over total denominators, never an average of percentages." }));
+}
+
+// Phone layout: one card per community, with its own sort control.
+function propertyCards(rows) {
+  const options = [
+    { value: "occupancy_pct:desc", label: "Occupancy, high to low" },
+    { value: "occupancy_pct:asc", label: "Occupancy, low to high" },
+    { value: "delinquency_pct:desc", label: "Delinquency, high to low" },
+    { value: "renewal_conversion_pct:asc", label: "Renewal conversion, low to high" },
+    { value: "avg_turn_days:desc", label: "Turn time, slowest first" },
+    { value: "flags:desc", label: "Most flags first" },
+    { value: "name:asc", label: "Name" },
+  ];
+  const list = h("ol", { class: "prop-cards" });
+  const draw = (sort) => {
+    const [key, dir] = sort.split(":");
+    const read = (r) => (key === "flags" ? r.high * 100 + r.flagCount : key === "name" ? r.name : r[key]);
+    const sorted = [...rows].sort((a, b) => {
+      const x = read(a), y = read(b);
+      const order = typeof x === "string" ? x.localeCompare(y) : (x ?? -Infinity) - (y ?? -Infinity);
+      return dir === "asc" ? order : -order;
+    });
+    list.replaceChildren(...sorted.map((r) => h("li", { class: "prop-card" },
+      h("div", { class: "flag-head" },
+        h("a", { href: `#/property/${r.id}`, class: "plink", text: r.name }),
+        r.flagCount ? h("span", { class: `flag-count ${r.high ? "high" : "medium"}`, title: `${r.flagCount} flags`, text: `${r.flagCount} flag${r.flagCount === 1 ? "" : "s"}` }) : null),
+      h("p", { class: "muted small", text: `${r.region} \u00B7 Class ${r.class} \u00B7 ${whole(r.units)} units` }),
+      h("dl", {}, PROPERTY_METRICS.flatMap((id) => [h("dt", { text: metric(id).label.replace("Average ", "Avg ") }), h("dd", { text: fmt(r[id], metric(id).unit) })])))));
+  };
+  const picker = select(options, options[0].value, draw);
+  draw(options[0].value);
+  return h("div", { class: "property-cards" }, field("Sort by", picker), list);
 }

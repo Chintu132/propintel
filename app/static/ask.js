@@ -1,14 +1,15 @@
 // Ask tab: a chat with starter questions, evidence, charts and follow-ups. Free-form questions go to
 // the AI analyst when it is available; the analysis buttons always work and cost nothing.
-import { h, post, ApiError, monthLabel, select, field, loading, clear, uid } from "./util.js";
+import { h, api, post, monthLabel, select, field, loading, clear, uid } from "./util.js";
 import { state, metric } from "./data.js";
 import { renderMarkdown } from "./md.js";
 import { drawChart, monthLabels, SERIES } from "./charts.js";
-import { runAnalysis, matchAnalysis, describe, changedSpec } from "./analyses.js";
+import { runAnalysis, matchAnalysis, describe, changedSpec, specFromPath } from "./analyses.js";
 
 const MODES = {
   live: { label: "Live AI answer", cls: "live" },
   analysis: { label: "Analysis, no AI cost", cls: "analysis" },
+  recorded: { label: "Recorded answer", cls: "analysis" },
   unavailable: { label: "AI analyst offline", cls: "warn" },
   budget_exhausted: { label: "Daily AI allowance used", cls: "warn" },
   session_limit: { label: "Question limit reached", cls: "warn" },
@@ -79,8 +80,8 @@ function build() {
     const info = MODES[mode];
     node.replaceChildren(...[
       h("div", { class: "msg-head" }, h("span", { class: `badge mode ${info.cls}`, text: info.label }), usageNote(response.usage)),
-      mode in NOTES ? h("p", { class: "note" }, NOTES[mode]) : null,
-      response.answer_markdown ? htmlNode(renderMarkdown(response.answer_markdown)) : null].filter(Boolean));
+      mode in NOTES ? h("p", { class: "note" }, response.message || NOTES[mode]) : null,
+      response.answer_markdown && !(mode in NOTES) ? htmlNode(renderMarkdown(response.answer_markdown)) : null].filter(Boolean));
     if (response.chart) {
       const holder = h("div", { class: "chart-holder" });
       node.append(holder);
@@ -88,14 +89,18 @@ function build() {
       if (spec) drawChart(holder, spec); else holder.remove();
     }
     if (response.evidence && response.evidence.length) node.append(evidenceBlock(response.evidence));
-    if (mode in NOTES) node.append(fallbackBlock(question));
+    if (mode in NOTES) node.append(fallbackBlock(question, response.suggestions));
     const chips = followUps(response.follow_ups);
     if (chips) node.append(chips);
     scrollDown();
   };
 
   // A friendly offer of the deterministic analyses.
-  const fallbackBlock = (question) => {
+  const fallbackBlock = (question, suggestions) => {
+    if (suggestions && suggestions.length) {
+      return h("div", { class: "offer" }, h("p", { class: "small" }, "Run an analysis instead:"),
+        h("div", { class: "chips" }, suggestions.map((item) => h("button", { type: "button", class: "btn", onclick: () => analyse(specFromPath(item.path), item.label), text: item.label }))));
+    }
     const match = question ? matchAnalysis(question) : null;
     const quick = [
       { kind: "watchlist", month: state.month },
@@ -155,12 +160,22 @@ function build() {
     starters.append(button);
   }
 
+  const status = h("span", { class: "badge mode analysis", id: "ask-status", role: "status", text: "Checking AI status" });
+  const recorded = h("section", { class: "card", hidden: true });
   const box = h("div", { class: "ask-layout" },
-    h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Ask PropIntel" }), h("p", { class: "muted", text: "Plain-English questions about the Northwind Residential portfolio." }))),
+    h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Ask PropIntel" }), h("p", { class: "muted", text: "Plain-English questions about the Northwind Residential portfolio." })), status),
     intro,
     h("section", { class: "card" }, h("h2", { class: "sr-only", text: "Conversation" }), thread,
       h("div", { class: "starters" }, h("p", { class: "small muted", text: "Suggested questions" }), starters), composer),
-    analysisPanel(analyse, controls));
+    recorded, analysisPanel(analyse, controls));
+
+  loadStatus(status);
+  loadRecorded(recorded, (item) => {
+    if (busy) return;
+    addUser(item.question);
+    const node = addPending("Loading");
+    finish(node, { ...item, mode: "recorded" });
+  }, controls);
   return box;
 }
 
@@ -171,9 +186,8 @@ function usageNote(usage) {
   const parts = [];
   for (const [key, value] of Object.entries(usage)) {
     if (typeof value !== "number") continue;
-    if (/call/i.test(key)) parts.push(`${value} model call${value === 1 ? "" : "s"}`);
-    else if (/token/i.test(key) && !/(prompt|completion|input|output)/i.test(key)) parts.push(`${value.toLocaleString("en-US")} tokens`);
-    else if (/cost|usd/i.test(key)) parts.push(`$${value.toFixed(4)}`);
+    if (key === "model_calls" && value > 0) parts.push(`${value} model call${value === 1 ? "" : "s"}`);
+    else if (key === "cost_usd" && value > 0) parts.push(`$${value.toFixed(4)}`);
   }
   return parts.length ? h("span", { class: "muted small", text: parts.join(" · ") }) : null;
 }
@@ -272,4 +286,30 @@ function analysisPanel(analyse, controls) {
         })),
       h("div", { class: "analysis" }, h("h3", { text: "Compare regions, last 6 months" }), field("Measure", reg(cmpMetric)),
         run("Run", () => analyse({ kind: "compare", metric_id: cmpMetric.value, to: state.catalog.latest_month })))));
+}
+
+async function loadStatus(badge) {
+  const set = (text, cls) => { badge.textContent = text; badge.className = `badge mode ${cls}`; };
+  try {
+    const data = await api("ask/status");
+    if (data.live && data.budget === "available") set("Live AI available", "live");
+    else if (data.live) set("Live AI allowance used for today", "warn");
+    else set("Live AI off, analyses available", "warn");
+  } catch {
+    set("Live AI status unknown", "warn");
+  }
+}
+
+async function loadRecorded(container, open, controls) {
+  let items = [];
+  try { items = await api("recorded"); } catch { return; }
+  if (!Array.isArray(items) || !items.length) return;
+  container.hidden = false;
+  container.append(h("h2", { text: "Recorded examples" }),
+    h("p", { class: "muted small", text: "Saved answers from the AI analyst, with their evidence. They cost nothing to view." }),
+    h("div", { class: "chips" }, items.map((item) => {
+      const button = h("button", { type: "button", class: "chip", onclick: () => open(item), text: item.question });
+      controls.push(button);
+      return button;
+    })));
 }

@@ -39,10 +39,10 @@ The interface works down to phone width.
 
 The data contains four situations a manager would want to catch. Start at the Portfolio tab for June 2026.
 
-1. **Harbor Point (Lakeshore): rising delinquency.** Delinquency climbs from under 2% in January 2026 to nearly 9% in June, balances age into 61 to 90 and 90+ days, and collections slip. Open the community and run What changed from January to June.
-2. **Cedar Commons (Metro North): slow make-readies.** Turn time grows from about 8 days to about 25 and the vacant-not-ready backlog from 4 units to 18, pulling occupancy from about 95% to under 89%. The make-ready backlog table shows units waiting more than 100 days.
-3. **Willow Creek Flats (Southgate): renewals falling.** Steep renewal increases from January 2026 push renewal conversion down from the high 50s into the 40s and below, with more move-outs and softer occupancy.
-4. **Summit View (Southgate): occupancy bought with concessions.** Occupancy rises toward 97% but new-lease effective rent falls because of heavy concessions. A higher occupancy number is not automatically good news, and the What changed panel shows why.
+1. **Harbor Point (Lakeshore): rising delinquency.** Delinquency climbs month after month from the start of 2026, balances age into the 61 to 90 and 90+ day buckets, and collections slip. Open the community and run What changed from January to June.
+2. **Cedar Commons (Metro North): slow make-readies.** Turn time more than doubles from March and the vacant-not-ready backlog grows several times over, pulling occupancy below the 92% floor. The make-ready backlog table shows units waiting for months.
+3. **Willow Creek Flats (Southgate): renewals falling.** Steep renewal increases from January 2026 push renewal conversion sharply down, with more move-outs than move-ins and softer occupancy.
+4. **Summit View (Southgate): occupancy bought with concessions.** Occupancy climbs from March but concessions on new leases go from almost nothing to nearly a full month free, and new-lease effective rent falls. A higher occupancy number is not automatically good news, and the What changed panel shows why.
 
 ## Architecture
 

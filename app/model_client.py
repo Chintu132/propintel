@@ -79,7 +79,10 @@ def _openai_error(response):
     except (ValueError, TypeError, AttributeError):
         return "type=? code=?"
     clean = lambda value: re.sub(r"[^A-Za-z0-9_.-]", "", str(value))[:60] if value is not None else "?"
-    return f"type={clean(error.get('type'))} code={clean(error.get('code'))}"
+    # OpenAI's message names the rejected field; keep it short and on one line.
+    message = re.sub(r"\s+", " ", str(error.get("message") or ""))[:200].replace('"', "'")
+    return (f"type={clean(error.get('type'))} code={clean(error.get('code'))} "
+            f"param={clean(error.get('param'))} message=\"{message}\"")
 
 
 class OpenAIModel:
@@ -92,6 +95,9 @@ class OpenAIModel:
         body = {
             "model": self.model, "messages": messages, "max_completion_tokens": MODEL_OUTPUT_LIMIT,
             "store": False, "service_tier": "default", "response_format": {"type": "json_object"},
+            # No hidden reasoning: newer models only allow function tools here without it, and it keeps
+            # every output token inside the 900-token cap that the budget reserves for.
+            "reasoning_effort": os.getenv("PROPINTEL_REASONING_EFFORT", "none").strip() or "none",
         }
         if tools:
             body.update(tools=tools, tool_choice=tool_choice, parallel_tool_calls=True)

@@ -131,7 +131,7 @@ class AskService:
             out.append({"label": "Properties needing attention", "path": "/api/watchlist"})
         if re.search(r"rank|worst|best|highest|lowest|top|bottom", text) or len(out) < 2:
             metric = ("delinquency_pct" if "delinq" in text else "avg_turn_days" if "turn" in text
-                      else "renewal_conversion_pct" if "renew" in text else "occupancy_pct")
+                      else "renewal_conversion_3m_pct" if "renew" in text else "occupancy_pct")
             out.append({"label": "Rank properties on this metric", "path": f"/api/rank?metric_id={metric}&order=worst&limit=5"})
         return out[:4]
 

@@ -115,6 +115,8 @@ Rules:
 5. For "why" questions call what_changed (compare the latest month with a few months earlier or the month the trouble
    began) and, if useful, trend or property_profile. For "which properties need attention" use watchlist. Default to the
    latest month. Use ids from the lists below. If a call returns an error, fix the arguments and try again.
+   For renewal conversion of a single community prefer renewal_conversion_3m_pct, because one month of expirations
+   at a small community is too few to judge.
 6. Be concise: a short direct answer first, then up to a few bullets or a small table. Suggest next steps that follow
    from the numbers (who to call, what to check), never invent facts.
 7. Cite the evidence ids of the tool results you used. Offer up to 3 short follow-up questions.

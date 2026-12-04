@@ -125,6 +125,8 @@ def test_ask_shows_analysis_and_live_answer(page, base_url):
     page.wait_for_selector(".badge.mode.warn")
     page.click(".offer .btn")
     page.wait_for_selector(".badge.mode.analysis")
+    # Wait for the analysis to finish before reading its text.
+    page.wait_for_selector(".msg.bot >> nth=2 >> text=flags across")
     assert "flags across" in page.inner_text(".msg.bot >> nth=2")
     page.fill("#ask-input", "Why did Cedar Commons occupancy drop?")
     page.click("button:has-text('Ask')")

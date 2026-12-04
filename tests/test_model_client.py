@@ -81,3 +81,24 @@ def test_live_model_stays_off_without_explicit_opt_in(monkeypatch):
 
     with pytest.raises(ModelFailure, match="model_not_configured"):
         asyncio.run(attempt())
+
+
+def test_failures_are_logged_with_status_and_openai_code_but_no_text(caplog):
+    secret_prompt = "SECRET-PROMPT-TEXT"
+    body = {"error": {"type": "invalid_request_error", "code": "model_not_found", "message": "The model x does not exist"}}
+    client = Client(Response(body, 404))
+    with caplog.at_level("WARNING", logger="propintel.model"):
+        with pytest.raises(ModelFailure, match="model_unavailable"):
+            asyncio.run(OpenAIModel(client, "gpt-x", None).complete([{"role": "user", "content": secret_prompt}], TOOLS))
+    line = caplog.text
+    assert "failure=model_unavailable" in line and "status=404" in line
+    assert "code=model_not_found" in line and "type=invalid_request_error" in line
+    assert secret_prompt not in line and "does not exist" not in line
+
+
+def test_quota_errors_are_logged_as_quota(caplog):
+    client = Client(Response({"error": {"type": "insufficient_quota", "code": "insufficient_quota"}}, 429))
+    with caplog.at_level("WARNING", logger="propintel.model"):
+        with pytest.raises(ModelFailure, match="model_quota"):
+            asyncio.run(OpenAIModel(client, "m", None).complete([], TOOLS))
+    assert "failure=model_quota" in caplog.text and "code=insufficient_quota" in caplog.text

@@ -41,7 +41,7 @@ def test_unconfigured_deployment_answers_helpfully_instead_of_failing(settings, 
     assert set(body["usage"]) == USAGE_KEYS and body["usage"]["model_calls"] == 0
     assert any(s["path"] == "/api/watchlist" for s in body["suggestions"])
     assert "no AI" in body["answer_markdown"] or "need no AI" in body["answer_markdown"]
-    assert client.get("/api/ask/status").json() == {"live": False, "budget": "used up"}
+    assert client.get("/api/ask/status").json() == {"live": False, "budget": "off"}
 
 
 def test_suggestions_point_at_matching_analyses(settings, clock, ai_clean):

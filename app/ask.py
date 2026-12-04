@@ -56,11 +56,11 @@ class AskService:
 
     def status(self):
         if not self.live_enabled():
-            return {"live": False, "budget": "used up", "reason": "not_configured"}
+            return {"live": False, "budget": "off", "reason": "not_configured"}
         try:
             band = self.budget.band()
         except BudgetUnavailable:
-            return {"live": False, "budget": "used up", "reason": "unavailable"}
+            return {"live": False, "budget": "off", "reason": "unavailable"}
         return {"live": True, "budget": band, "reason": None}
 
     # ------------------------------------------------------------------ helpers

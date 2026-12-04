@@ -1,6 +1,6 @@
 """Governed analytics layer.
 
-Every number the dashboard, the report or an AI assistant shows comes from the functions in
+Every number the dashboard or a report shows comes from the functions in
 this module. They read only reviewed views through the read-only database role. Arguments are
 validated first, ids are checked against the catalog, values are always bound parameters, and
 SQL text is built only from the column names in the metric registry below.
@@ -28,7 +28,7 @@ MAX_LEASE_ROWS = 300
 
 
 class AnalyticsError(ValueError):
-    """A request problem. The message says what to change so a person or an AI can retry."""
+    """A request problem. The message says what to change so the caller can fix the request and retry."""
 
 
 class Unavailable(RuntimeError):
@@ -494,7 +494,7 @@ def _change(a, b):
 
 
 class Analytics:
-    """The only data access path for the UI, the report and the AI."""
+    """The only data access path for the dashboard and reports."""
 
     def __init__(self, reader_dsn):
         self.dsn = reader_dsn
@@ -507,7 +507,7 @@ class Analytics:
             raise Unavailable("The analytics database is unavailable.") from None
 
     def call(self, name, arguments=None):
-        """Run a function by name with a dict of arguments (used by the API and the AI)."""
+        """Run a function by name with a dict of arguments (used by the API)."""
         if name not in FUNCTIONS:
             raise AnalyticsError(f"Unknown function '{name}'. Available: {', '.join(FUNCTIONS)}.")
         return getattr(self, name)(**(arguments or {}))

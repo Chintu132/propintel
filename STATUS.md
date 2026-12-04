@@ -33,3 +33,10 @@ The four parameterized tools matched independently worked answers, including wei
 ## PI04 — Bounded question endpoint
 
 The question endpoint accepts a short query, calls at most three model turns and four typed SQL tools, validates every returned claim against observed tool evidence, and writes append-only usage and outcome traces. Model execution requires explicit opt-in, a key and an approved model. **46 tests passed in 21.37 seconds** against local Postgres with fake models or a mocked HTTP transport. Live model calls were zero.
+
+## PI05 — Evaluation and CP2 hold
+
+- **Local acceptance:** 62 tests passed in 24.88 seconds. The full offline suite matched 20 hand-authored answers against an independently seeded miniature database. Gate tests reject missing or stale evidence, failed critical cases, score regressions and unapproved cost estimates. Deterministic GitHub CI is configured. The hosted workflow has not run.
+- **Live acceptance:** Pending. No live credential or spend was authorized. No approved live baseline exists. Relevant changes fail the gate without a complete passing live report for the exact candidate SHA.
+- **Work and usage:** Codex built directly in the local repository. Approximately 16 minutes elapsed through implementation and the final regression pass. No additional owner intervention was required. Verified orchestrator practices used were bounded task scopes, evidence tied to local Git commits, deterministic checks and manual approval gates. There were zero orchestrator worker launches and zero live provider requests. Codex session token usage and account credits were not observable.
+- **CP2 transition:** Review the exact candidate and test evidence. Separately authorize any live evaluation budget and model. CP2 requires passing live evidence, a manual independent review and distinct owner approval before PI06. No push, deployment or purchases were made.

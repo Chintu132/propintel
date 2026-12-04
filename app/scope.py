@@ -345,6 +345,10 @@ def resolve(request, name, filters, properties):
     prop, region = request.property_id, request.region
     supplied = filters.property_id, filters.region
     if supplied != (prop, region):
+        if prop and region is None and filters.property_id is None and (
+            filters.region is None or filters.region == properties[prop]
+        ):
+            return filters.model_copy(update={"property_id": prop, "region": None})
         # Move a lone misrouted ID only if both the original wording and
         # the catalog disambiguate it. Never drop a filter in an intersection.
         if (prop is None and region and supplied == (region, None) and region not in properties

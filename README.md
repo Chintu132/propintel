@@ -2,6 +2,8 @@
 
 PropIntel helps a property operations manager review occupancy, unpaid balances, upcoming renewals, and vacant-unit make-ready work. The dashboard runs over 24 fictional communities and covers January through June 2026. Each metric exposes its reporting date, filters, units, and SQL evidence identifier. The [architecture](ARCHITECTURE.md) describes the data and access boundaries.
 
+[Try the public PropIntel demo](https://propintel-elfvf4d5na-uc.a.run.app/). Select a region and community, inspect the four metrics, or choose **Recordings** to replay an evaluated question.
+
 From this directory in PowerShell, using an activated Python virtual environment:
 
 ```powershell
@@ -29,11 +31,11 @@ writer DSNs, verified TLS for a remote database, and keep administrator
 credentials outside the runtime. Keep `PROPINTEL_ENABLE_LIVE_MODEL=0`
 for the recorded demo. Check `/health` before routing traffic.
 
-The public source is available. Candidate `5af30ea` passed 189 offline
-tests, the independently verified 20/20 live evaluation, and a local
-container smoke test. A hosted demo URL will be added after deployment
-and browser verification. The public demo uses recorded questions with
-the model key unset.
+The hosted candidate `5af30ea` passed 189 offline tests and the
+independently verified 20/20 live evaluation. Browser checks confirmed
+SQL-backed filters, recorded answers, and unavailable live questions.
+The public service uses a dedicated synthetic Neon database with the
+model key unset.
 
 ## Evaluation and CP2
 

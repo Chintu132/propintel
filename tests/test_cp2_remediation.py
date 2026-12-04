@@ -216,6 +216,23 @@ def test_review_mixed_known_and_unresolved_places_cannot_execute(miniature, sett
     assert not result["claims"] and not any(kind == "tool" for kind, _ in steps)
 
 
+@pytest.mark.parametrize(("case", "metric", "property_id"), [
+    ("del-b", "get_delinquency", "b"),
+    ("make-a", "get_make_ready", "a"),
+])
+@pytest.mark.parametrize("filters", [{}, {"region": "harbor"}, {"region": "inland"}, {"property_id": "z"}])
+def test_validated_single_property_binds_an_unscoped_or_parent_region_proposal(
+    miniature, settings, case, metric, property_id, filters,
+):
+    result, steps = answer(miniature, settings, QUESTIONS[case], [tool("one", metric, DAY | filters)])
+    if filters in ({}, {"region": "harbor"}):
+        assert result["status"] == "answered"
+        assert result["evidence"][0]["filters"] == DAY | {"region": None, "property_id": property_id}
+    else:
+        assert result["reason"] == "scope_mismatch"
+        assert not any(kind == "tool" for kind, _ in steps)
+
+
 def test_review_omitted_tool_window_does_not_drop_two_weeks(miniature, settings):
     result, steps = answer(
         miniature, settings, "Give renewals in Harbor over the next two weeks as of 2026-06-30.",

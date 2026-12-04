@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import json
 import os
+import re
 from typing import Protocol
 
 import httpx2
@@ -13,6 +14,7 @@ import httpx2
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 MAX_REQUEST_BYTES = 16000
+MAX_METERED_INPUT = MAX_REQUEST_BYTES * 2
 MODEL_OUTPUT_LIMIT = 600
 
 
@@ -37,6 +39,7 @@ class ModelTurn:
     output_tokens: int | None = None
     estimated_cost_usd: str | None = None
     error: str | None = None
+    request_bytes: int | None = None
 
 
 class ModelClient(Protocol):
@@ -89,11 +92,11 @@ class OpenAIModel:
         if response.status_code != 200:
             raise ModelFailure("model_quota" if response.status_code == 429 else "model_unavailable")
         try:
-            return self._turn(response.json())
+            return self._turn(response.json(), len(encoded))
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             raise ModelFailure("invalid_model_response") from None
 
-    def _turn(self, payload):
+    def _turn(self, payload, request_bytes):
         usage = payload.get("usage") or {}
         inputs = token_count(usage.get("prompt_tokens"))
         cached = token_count((usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
@@ -104,11 +107,18 @@ class OpenAIModel:
             estimate = str(amount.quantize(Decimal("0.00000001")))
         choice = payload["choices"][0]
         message = choice["message"]
-        reported_model = payload.get("model") or self.model
+        reported_model = payload.get("model")
+        if not isinstance(reported_model, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", reported_model):
+            raise ModelFailure("invalid_model_response")
         evidence = {
             "model": reported_model, "input_tokens": inputs, "cached_tokens": cached,
-            "output_tokens": outputs, "estimated_cost_usd": estimate,
+            "output_tokens": outputs, "estimated_cost_usd": estimate, "request_bytes": request_bytes,
         }
+        if re.search(r"-\d{4}-\d{2}-\d{2}$", self.model) and reported_model != self.model:
+            return ModelTurn(**evidence, error="model_identity_mismatch")
+        if (inputs is not None and inputs > MAX_METERED_INPUT
+                or outputs is not None and outputs > MODEL_OUTPUT_LIMIT):
+            return ModelTurn(**evidence, error="model_meter_limit")
         if choice["finish_reason"] == "length":
             return ModelTurn(**evidence, error="model_output_limit")
         if choice["finish_reason"] not in ("stop", "tool_calls") or message.get("refusal"):

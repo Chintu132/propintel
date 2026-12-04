@@ -18,6 +18,11 @@ class MetricFilters(BaseModel):
     property_id: Slug | None = None
     region: Slug | None = None
 
+    @field_validator("property_id", "region", mode="before")
+    @classmethod
+    def normalize_scope_case(cls, value):
+        return value.lower() if isinstance(value, str) and value.isascii() else value
+
     @field_validator("as_of", mode="before")
     @classmethod
     def require_calendar_date(cls, value):
@@ -47,19 +52,23 @@ class Question(BaseModel):
     question: Annotated[str, Field(min_length=1, max_length=400)]
 
 
-class Claim(BaseModel):
+class EvidenceSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
     evidence_id: Annotated[str, Field(pattern=r"^ev-[0-9a-f]{24}$")]
     field: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+
+
+class Claim(EvidenceSelection):
     value: int | float | None
+    unit: str | None = None
 
 
 class AnswerDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["answered", "insufficient_data"]
-    claims: list[Claim] = Field(max_length=16)
+    claims: list[EvidenceSelection] = Field(max_length=16)
 
     @model_validator(mode="after")
     def claims_match_status(self):

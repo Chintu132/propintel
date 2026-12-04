@@ -1,6 +1,6 @@
 
 CREATE OR REPLACE VIEW analytics.metric_identity AS
-SELECT identity FROM analytics.dataset;
+SELECT identity, fixture_sha256 FROM analytics.dataset;
 
 CREATE OR REPLACE VIEW analytics.metric_properties AS
 SELECT property_id, region FROM analytics.dim_property;

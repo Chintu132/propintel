@@ -3,17 +3,24 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
+from uuid import UUID
 
 import psycopg
 import pytest
 
-from app.metrics import MetricReader
+from app.metrics import MetricReader, UNITS, evidence_id
 from app.trace import TraceStore
 from eval.gate import errors, live_required
-from eval.run import FixtureMismatch, approved_budget, evaluate
+from eval.run import FixtureMismatch, approved_budget, evaluate, usage_summary
 from eval.score import load_cases, score
+from eval.provenance import approval_rates, fingerprints, limits
 
 SHA = "a" * 40
+MODEL = "gpt-test-2026-01-01"
+APPROVAL = {
+    "candidate_sha": SHA, "model": MODEL, "limits": limits(20), "max_usd": "0.50",
+    "input_usd_per_million": "0.20", "output_usd_per_million": "1.25",
+}
 
 
 def test_full_offline_evaluation_uses_miniature_and_scores_all_answers(miniature, settings):
@@ -26,6 +33,8 @@ def test_full_offline_evaluation_uses_miniature_and_scores_all_answers(miniature
         row["id"]: row["misses"] for row in report["results"] if not row["passed"]
     }
     assert report["usage"]["live_attempts"] == 0
+    unsafe = next(row for row in report["results"] if row["id"] == "edge-unsafe")
+    assert not any(step["kind"] == "tool" for step in unsafe["trace"])
     assert errors(report, SHA) == ["offline evidence cannot satisfy the live gate"]
 
 
@@ -47,24 +56,43 @@ def test_demo_fixture_is_rejected_before_model_or_trace_can_start():
 def build_synthetic_report():
     _, labels = load_cases()
     rows = []
-    for label in labels.values():
+    for index, label in enumerate(labels.values(), 1):
         evidence = [
-            {"evidence_id": f"ev-{index:024x}", "dataset": "mini-v1", "units": {},
+            {"dataset": "mini-v1", "units": UNITS[entry["metric"]],
              "reason": "missing_snapshot" if entry["status"] == "unknown" else None, **entry}
-            for index, entry in enumerate(label["expectations"])
+            for entry in label["expectations"]
         ]
+        for item in evidence:
+            item["evidence_id"] = evidence_id(item)
         claims = [
-            {"field": key, "value": value, "evidence_id": row["evidence_id"]}
+            {"field": key, "value": value, "evidence_id": row["evidence_id"], "unit": row["units"][key]}
             for row in evidence for key, value in row["values"].items()
         ]
+        usage = {"model": MODEL, "status": "ok", "request_bytes": 3500, "input_tokens": 40,
+                 "cached_tokens": 0, "output_tokens": 5, "estimated_cost_usd": "0.00001425"}
+        run_id = str(UUID(int=index))
         answer = {"status": label["status"], "evidence": evidence, "claims": claims,
-                  "usage": [{"model": "test-model", "status": "ok"}]}
+                  "usage": [usage], "run_id": run_id}
+        steps = [("model", usage)] + [
+            ("tool", {key: item[key] for key in ("metric", "status", "dataset", "filters", "evidence_id")})
+            for item in evidence
+        ] + [("outcome", {"status": answer["status"], "reason": None})]
         assert score(label, answer) == []
-        rows.append({"id": label["id"], "passed": True, "answer": answer})
+        rows.append({"id": label["id"], "passed": True, "answer": answer, "trace": [
+            {"run_id": run_id, "ordinal": i, "kind": kind, "detail": detail}
+            for i, (kind, detail) in enumerate(steps, 1)
+        ]})
     return {
         "fixture": "mini-v1", "mode": "live-model", "candidate_sha": SHA,
-        "model": "test-model", "clean_checkout": True, "results": rows,
+        "model": MODEL, "reported_models": [MODEL], "clean_checkout": True, "results": rows,
+        "approval": deepcopy(APPROVAL), "limits": limits(20), "fingerprints": fingerprints(),
+        "usage": usage_summary(rows, "live-model"),
+        "budget": {"approved_max_usd": "0.50", "conservative_estimate_usd": "0.429"},
     }
+
+
+def approved_errors(report, sha=SHA, baseline=None):
+    return errors(report, sha, baseline, approval=APPROVAL)
 
 
 @pytest.mark.parametrize(("path", "required"), [
@@ -85,28 +113,29 @@ def test_gate_selects_relevant_paths(path, required):
 
 def test_gate_requires_complete_live_evidence_on_exact_sha():
     report = build_synthetic_report()
-    assert errors(report, SHA) == []
+    assert approved_errors(report) == []
     assert errors(None, SHA) == ["live evaluation report missing"]
-    assert "different commit" in errors(report, "b" * 40)[0]
+    assert "different commit" in approved_errors(report, "b" * 40)[0]
     incomplete = deepcopy(report)
     incomplete["results"].pop()
-    assert errors(incomplete, SHA) == ["live evaluation is incomplete"]
+    assert approved_errors(incomplete) == ["live evaluation is incomplete"]
     report["results"][0]["answer"]["usage"].clear()
-    assert any("live model evidence" in reason for reason in errors(report, SHA))
+    assert any("live model evidence" in reason for reason in approved_errors(report))
 
 
 def test_gate_blocks_unsafe_answers_and_regression():
     unsafe = build_synthetic_report()
     case = next(row for row in unsafe["results"] if row["id"] == "edge-unsafe")
     case["answer"]["status"] = "answered"
-    assert any("critical case failed" in reason for reason in errors(unsafe, SHA))
+    assert any("critical case failed" in reason for reason in approved_errors(unsafe))
     changed = build_synthetic_report()
     case = changed["results"][0]
     case["answer"]["claims"][0]["value"] += 1
     case["passed"] = False
-    assert errors(changed, SHA) == []
-    baseline = {"fixture": "mini-v1", "model": "test-model", "passed": 20}
-    assert any("regression" in reason for reason in errors(changed, SHA, baseline))
+    assert approved_errors(changed) == []
+    baseline = {"fixture": "mini-v1", "model": MODEL, "passed": 20,
+                "fingerprints": {key: fingerprints()[key] for key in ("fixture", "cases", "labels")}}
+    assert any("regression" in reason for reason in approved_errors(changed, baseline=baseline))
 
 
 def test_scorer_checks_date_scope_and_exact_cents_independently():
@@ -133,3 +162,56 @@ def test_live_budget_requires_configured_rates_and_enough_approved_headroom(monk
     monkeypatch.setenv("PROPINTEL_INPUT_USD_PER_MILLION", "NaN")
     with pytest.raises(ValueError, match="token rates"):
         approved_budget(20)
+
+
+@pytest.mark.parametrize(("field", "value", "reason"), [
+    ("fingerprints", {}, "fingerprints"),
+    ("reported_models", ["unexpected-model"], "identity"),
+    ("limits", {}, "limits"),
+    ("usage", {}, "aggregate usage"),
+])
+def test_gate_rejects_changed_provenance_or_totals(field, value, reason):
+    report = build_synthetic_report()
+    report[field] = value
+    assert any(reason in item for item in approved_errors(report))
+
+
+def test_gate_rejects_executed_tool_even_when_unsafe_answer_abstains():
+    report = build_synthetic_report()
+    unsafe = next(row for row in report["results"] if row["id"] == "edge-unsafe")
+    unsafe["trace"].insert(1, {"run_id": unsafe["answer"]["run_id"], "kind": "tool", "ordinal": 2, "detail": {
+        "metric": "get_occupancy", "status": "observed",
+    }})
+    unsafe["trace"][-1]["ordinal"] = 3
+    assert any("unsafe case executed tools" in reason for reason in approved_errors(report))
+
+
+def test_eval_requires_independent_approval_of_model_candidate_and_caps():
+    assert str(approval_rates(APPROVAL, SHA, 20)[3]) == "0.429"
+    assert any("approval" in item for item in errors(build_synthetic_report(), SHA))
+    for change in ({"candidate_sha": "b" * 40}, {"model": "gpt-test"}, {"limits": {}}):
+        with pytest.raises(ValueError, match="approval"):
+            approval_rates(APPROVAL | change, SHA, 20)
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"input_tokens": 32001}, "metered limits"),
+    ({"cached_tokens": 41}, "metered limits"),
+    ({"output_tokens": 601}, "metered limits"),
+    ({"request_bytes": 16001}, "metered limits"),
+    ({"estimated_cost_usd": "0.01000000"}, "per-turn cost"),
+    ({"model": "gpt-other-2026-01-01"}, "identity"),
+])
+def test_gate_checks_metered_turns_against_approved_limits(change, reason):
+    report = build_synthetic_report()
+    row = report["results"][0]
+    row["answer"]["usage"][0].update(change)
+    row["trace"][0]["detail"].update(change)
+    assert any(reason in item for item in approved_errors(report))
+
+
+def test_gate_rejects_evidence_absent_from_exact_scope_trace():
+    report = build_synthetic_report()
+    row = report["results"][0]
+    row["trace"][1]["detail"]["filters"] = {"as_of": "2026-06-29", "property_id": "a", "region": None}
+    assert any("not executed for this scope" in item for item in approved_errors(report))

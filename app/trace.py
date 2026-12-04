@@ -60,3 +60,18 @@ class TraceStore:
         except psycopg.Error:
             raise TraceUnavailable("Trace database unavailable") from None
         run.ordinal += 1
+
+    def steps(self, run):
+        try:
+            with self._connection() as connection:
+                self._scope(connection, run)
+                rows = connection.execute(
+                    "SELECT ordinal, kind, detail FROM trace.steps WHERE session_id=%s AND run_id=%s ORDER BY ordinal",
+                    (run.session_id, run.run_id),
+                ).fetchall()
+        except psycopg.Error:
+            raise TraceUnavailable("Trace readback unavailable") from None
+        return [
+            {"run_id": str(run.run_id), "ordinal": ordinal, "kind": kind, "detail": detail}
+            for ordinal, kind, detail in rows
+        ]

@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS analytics.dataset (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     identity text NOT NULL CHECK (identity IN ('demo-v1', 'mini-v1'))
 );
+ALTER TABLE analytics.dataset ADD COLUMN IF NOT EXISTS fixture_sha256 text;
 CREATE TABLE IF NOT EXISTS analytics.dim_property (
     property_id text PRIMARY KEY,
     name text NOT NULL UNIQUE,

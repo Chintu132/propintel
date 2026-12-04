@@ -77,6 +77,23 @@ class MetricReader:
         except psycopg.Error:
             raise MetricUnavailable("Metric database unavailable") from None
 
+    def catalog(self):
+        try:
+            with self._connect() as connection:
+                dataset = self._identity(connection)
+                rows = connection.execute("SELECT property_id, region FROM analytics.metric_properties")
+                return dataset, {row["property_id"]: row["region"] for row in rows}
+        except psycopg.Error:
+            raise MetricUnavailable("Metric catalog unavailable") from None
+
+    def fixture_hash(self):
+        try:
+            with self._connect() as connection:
+                self._identity(connection)
+                return connection.execute("SELECT fixture_sha256 FROM analytics.metric_identity").fetchone()["fixture_sha256"]
+        except psycopg.Error:
+            raise MetricUnavailable("Metric fixture identity unavailable") from None
+
     def _connect(self):
         if not self.dsn:
             raise MetricUnavailable("Metric database unavailable")
@@ -133,5 +150,9 @@ class MetricReader:
             "status": "unknown" if reason else "observed", "reason": reason,
             "values": values, "units": UNITS[name],
         }
-        digest = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
-        return MetricResult(**payload, evidence_id=f"ev-{digest}")
+        return MetricResult(**payload, evidence_id=evidence_id(payload))
+
+
+def evidence_id(payload):
+    digest = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
+    return f"ev-{digest}"

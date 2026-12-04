@@ -2,6 +2,7 @@
 """Load only the bundled synthetic datasets into the local development database."""
 import argparse
 from datetime import date
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -76,7 +77,11 @@ def seed(connection, dataset):
                 ON a.charge_id = c.charge_id AND a.applied_on BETWEEN c.posted_on AND s.as_of
             GROUP BY c.charge_id, s.as_of
         """)
-        connection.execute("INSERT INTO analytics.dataset (identity) VALUES (%s)", (dataset,))
+        fingerprint = sha256(MINI.read_text(encoding="utf-8").encode()).hexdigest() if dataset == "mini-v1" else None
+        connection.execute(
+            "INSERT INTO analytics.dataset (identity, fixture_sha256) VALUES (%s, %s)",
+            (dataset, fingerprint),
+        )
         for filename in ("003_semantic_views.sql", "004_trace_details.sql"):
             migration = ROOT / "sql" / filename
             if migration.exists():

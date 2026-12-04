@@ -1,0 +1,139 @@
+
+"""Single-provider transport with explicit opt-in and no retries."""
+import asyncio
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+import json
+import os
+from typing import Protocol
+
+import httpx2
+
+
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+MAX_REQUEST_BYTES = 16000
+MODEL_OUTPUT_LIMIT = 600
+
+
+class ModelFailure(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class FunctionCall:
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
+class ModelTurn:
+    model: str
+    content: str | None = None
+    calls: tuple[FunctionCall, ...] = ()
+    input_tokens: int | None = None
+    cached_tokens: int | None = None
+    output_tokens: int | None = None
+    estimated_cost_usd: str | None = None
+    error: str | None = None
+
+
+class ModelClient(Protocol):
+    model: str
+
+    async def complete(self, messages, tools) -> ModelTurn: ...
+
+
+def configured_rates():
+    try:
+        rates = tuple(Decimal(os.environ[name]) for name in (
+            "PROPINTEL_INPUT_USD_PER_MILLION", "PROPINTEL_OUTPUT_USD_PER_MILLION",
+        ))
+        if all(rate.is_finite() and rate >= 0 for rate in rates):
+            return rates
+    except (KeyError, InvalidOperation):
+        pass
+    return None
+
+
+def token_count(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+class OpenAIModel:
+    def __init__(self, client, model, rates):
+        self.client = client
+        self.model = model
+        self.rates = rates
+
+    async def complete(self, messages, tools):
+        body = {
+            "model": self.model, "messages": messages, "max_completion_tokens": MODEL_OUTPUT_LIMIT,
+            "store": False, "service_tier": "default", "response_format": {"type": "json_object"},
+        }
+        if tools:
+            body.update(tools=tools, parallel_tool_calls=False)
+        encoded = json.dumps(body, separators=(",", ":")).encode()
+        if len(encoded) > MAX_REQUEST_BYTES:
+            raise ModelFailure("model_input_limit")
+        try:
+            async with asyncio.timeout(15):
+                response = await self.client.post(
+                    OPENAI_URL, content=encoded, headers={"Content-Type": "application/json"}
+                )
+        except (TimeoutError, httpx2.TimeoutException):
+            raise ModelFailure("model_timeout") from None
+        except httpx2.RequestError:
+            raise ModelFailure("model_unavailable") from None
+        if response.status_code != 200:
+            raise ModelFailure("model_quota" if response.status_code == 429 else "model_unavailable")
+        try:
+            return self._turn(response.json())
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            raise ModelFailure("invalid_model_response") from None
+
+    def _turn(self, payload):
+        usage = payload.get("usage") or {}
+        inputs = token_count(usage.get("prompt_tokens"))
+        cached = token_count((usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
+        outputs = token_count(usage.get("completion_tokens"))
+        estimate = None
+        if self.rates and inputs is not None and outputs is not None:
+            amount = (inputs * self.rates[0] + outputs * self.rates[1]) / 1_000_000
+            estimate = str(amount.quantize(Decimal("0.00000001")))
+        choice = payload["choices"][0]
+        message = choice["message"]
+        reported_model = payload.get("model") or self.model
+        evidence = {
+            "model": reported_model, "input_tokens": inputs, "cached_tokens": cached,
+            "output_tokens": outputs, "estimated_cost_usd": estimate,
+        }
+        if choice["finish_reason"] == "length":
+            return ModelTurn(**evidence, error="model_output_limit")
+        if choice["finish_reason"] not in ("stop", "tool_calls") or message.get("refusal"):
+            return ModelTurn(**evidence, error="invalid_model_response")
+        calls = message.get("tool_calls") or []
+        if (choice["finish_reason"] == "tool_calls") != bool(calls) or any(
+            call.get("type") != "function" for call in calls
+        ):
+            return ModelTurn(**evidence, error="invalid_model_response")
+        return ModelTurn(
+            **evidence, content=message.get("content"), calls=tuple(
+                FunctionCall(call["id"], call["function"]["name"], call["function"]["arguments"])
+                for call in calls
+            ),
+        )
+
+
+@asynccontextmanager
+async def open_model():
+    key = os.getenv("PROPINTEL_OPENAI_API_KEY", "").strip()
+    model = os.getenv("PROPINTEL_OPENAI_MODEL", "").strip()
+    if os.getenv("PROPINTEL_ENABLE_LIVE_MODEL") != "1" or not key or not model:
+        raise ModelFailure("model_not_configured")
+    async with httpx2.AsyncClient(
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=10, trust_env=False, follow_redirects=False,
+    ) as client:
+        yield OpenAIModel(client, model, configured_rates())

@@ -29,3 +29,7 @@ Implemented 24 fictional communities with 181 observed dates each. A separate mi
 ## PI03 — SQL semantic layer and four tools
 
 The four parameterized tools matched independently worked answers, including weighted aggregation, scoped dates, renewal boundaries, observed zeros and unknown coverage. The reader can select the reviewed views only. The tests rejected extra SQL inputs, invalid dates and windows, direct base-table access, writes, and administrator credentials in the metric reader. **35 tests passed in 17.81 seconds** against local Postgres.
+
+## PI04 — Bounded question endpoint
+
+The question endpoint accepts a short query, calls at most three model turns and four typed SQL tools, validates every returned claim against observed tool evidence, and writes append-only usage and outcome traces. Model execution requires explicit opt-in, a key and an approved model. **46 tests passed in 21.37 seconds** against local Postgres with fake models or a mocked HTTP transport. Live model calls were zero.

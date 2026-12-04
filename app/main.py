@@ -1,20 +1,55 @@
 import asyncio
+from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, Response
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.agent import Agent
 from app.config import Settings
 from app.db import database_ready
 from app.metrics import MetricReader, MetricUnavailable
 from app.model_client import ModelFailure, open_model
-from app.schemas import Answer, Question
+from app.schemas import Answer, MetricFilters, Question
+from app.tool_contracts import TOOL_TYPES
 from app.trace import TraceStore, TraceUnavailable
+
+
+ASSETS = Path(__file__).parent
 
 
 def create_app(settings: Settings | None = None, *, model_factory=open_model) -> FastAPI:
     app = FastAPI(title="PropIntel")
     config = Settings.from_env() if settings is None else settings
+    app.mount("/static", StaticFiles(directory=ASSETS / "static", check_dir=False), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard_page():
+        return FileResponse(ASSETS / "static" / "index.html")
+
+    @app.get("/api/catalog")
+    def catalog():
+        try:
+            dataset, properties = MetricReader(config.reader_dsn).catalog()
+        except MetricUnavailable:
+            raise HTTPException(503, "The synthetic data catalog is unavailable.") from None
+        return {"dataset": dataset, "properties": [
+            {"id": property_id, "region": region} for property_id, region in sorted(properties.items())
+        ]}
+
+    @app.get("/api/dashboard")
+    def dashboard(filters: Annotated[MetricFilters, Query()]):
+        reader = MetricReader(config.reader_dsn)
+        try:
+            metrics = [reader.call(name, filters.model_dump(mode="json")) for name in TOOL_TYPES]
+        except MetricUnavailable:
+            raise HTTPException(503, "The synthetic dashboard data is unavailable.") from None
+        return {"metrics": metrics}
+
+    @app.get("/api/recordings", include_in_schema=False)
+    def recordings():
+        return FileResponse(ASSETS / "recordings.json", media_type="application/json")
 
     @app.get("/health")
     def health() -> JSONResponse:

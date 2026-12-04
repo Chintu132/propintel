@@ -20,5 +20,8 @@ dev = ["pytest==8.4.2"]
 [tool.setuptools]
 packages = ["app"]
 
+[tool.setuptools.package-data]
+app = ["static/*", "recordings.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

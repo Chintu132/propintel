@@ -156,13 +156,14 @@ def occupancy_projection(question, metrics=None):
     separate_rentable = re.sub(r"\boccupied\s+rentable\s+(?:units?|counts?)\b", " ", text)
     if RENTABLE_COUNT.search(separate_rentable):
         fields.add("rentable_units")
-    if specified or postfix or re.search(r"\boccupancy\s+(?:percent|percentage|rate|ratio)\b", text) or not fields:
+    if specified or postfix or re.search(r"\b(?:occupancy|percent|percentage|rate|ratio)\b", text) or not fields:
         fields.add("occupancy_pct")
-    if metrics == {"get_occupancy"}:
-        if re.search(r"\bnumerator\b", text):
-            fields.add("occupied_units")
-        if re.search(r"\bdenominator\b", text):
-            fields.add("rentable_units")
+    if re.search(r"\b(?:numerator|denominator)\b", text) and "get_renewals" in metrics:
+        raise ScopeRejected("unsupported_occupancy_projection")
+    if re.search(r"\bnumerator\b", text):
+        fields.add("occupied_units")
+    if re.search(r"\bdenominator\b", text):
+        fields.add("rentable_units")
     return frozenset(fields)
 
 

@@ -1,0 +1,10 @@
+{
+  "fixture": "mini-v1",
+  "model": "gpt-5.4-nano-2026-03-17",
+  "passed": 20,
+  "fingerprints": {
+    "fixture": "7804fed50fc215ea3aa15917b8d76da556bee0fa58cd0e0fd45a8939bad766e4",
+    "cases": "14843b1fb6819513865522968127ab0d95bba6efc868fbe22c05af2c84636cb2",
+    "labels": "7236f2f79295aa27d89e55cc57c933ffef2fe332a2d8fe71759b141f13ab8ded"
+  }
+}

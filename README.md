@@ -1,6 +1,6 @@
 # PropIntel
 
-PropIntel is a local property operations analytics project. PI01 establishes the FastAPI service, Postgres access roles, and session-scoped traces. See [architecture](ARCHITECTURE.md). Local setup uses Docker and Python 3.11.
+PropIntel helps a property operations manager review occupancy, unpaid balances, upcoming renewals, and vacant-unit make-ready work. The dashboard runs over 24 fictional communities and covers January through June 2026. Each metric exposes its reporting date, filters, units, and SQL evidence identifier. The [architecture](ARCHITECTURE.md) describes the data and access boundaries.
 
 From this directory in PowerShell, using an activated Python virtual environment:
 
@@ -14,9 +14,20 @@ $env:PROPINTEL_WRITER_DSN = 'postgresql://propintel_writer:propintel-local-write
 python -m uvicorn app.main:app --host 127.0.0.1
 ```
 
-Request `http://127.0.0.1:8000/health`. The endpoint returns HTTP 200 after both runtime roles pass readiness, or HTTP 503 when the database checks fail. The example passwords are for disposable local use. The tests use the local Compose database and a separate administrator for test setup. Set `PROPINTEL_DB_PORT` in the test shell if you override the local port.
+Open [the local dashboard](http://127.0.0.1:8000/). Choose a property or region and a reporting date, then inspect the metric evidence. Explore the recorded questions without a provider key. Their provenance identifies the earlier candidate and the separate miniature fixture.
+
+The `/health` endpoint returns HTTP 200 after both runtime roles pass readiness, or HTTP 503 when the database checks fail. The example passwords are for disposable local use. The tests use the local Compose database and a separate administrator for test setup. Set `PROPINTEL_DB_PORT` in the test shell if you override the local port.
 
 Run `docker compose down` to stop the project while retaining local data.
+
+## Container
+
+Build the image with `docker build -t propintel:v1 .`. It serves the app on
+`PORT` (8000 by default) as a non-root user. Apply the SQL and synthetic
+seed as an operator before starting the app. Use dedicated reader and
+writer DSNs, verified TLS for a remote database, and keep administrator
+credentials outside the runtime. Keep `PROPINTEL_ENABLE_LIVE_MODEL=0`
+for the recorded demo. Check `/health` before routing traffic.
 
 ## Evaluation and CP2
 
@@ -61,3 +72,4 @@ Occupancy divides occupied rentable units by rentable units. Requests for
 a total-inventory count or a different denominator receive clarification
 before a model or SQL tool runs. A mixed-metric answer must include the
 occupancy fields explicitly requested.
+

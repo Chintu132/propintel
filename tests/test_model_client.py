@@ -38,6 +38,7 @@ def test_limits_and_request_flags():
     body = client.sent[0]
     assert body["store"] is False and body["max_completion_tokens"] == 900
     assert body["tool_choice"] == "none" and body["parallel_tool_calls"] is True
+    assert body["reasoning_effort"] == "none"
     assert turn.content == "{}" and (turn.input_tokens, turn.output_tokens) == (100, 20)
 
 
@@ -83,17 +84,19 @@ def test_live_model_stays_off_without_explicit_opt_in(monkeypatch):
         asyncio.run(attempt())
 
 
-def test_failures_are_logged_with_status_and_openai_code_but_no_text(caplog):
+def test_failures_are_logged_with_status_and_openai_details_but_no_prompt(caplog):
     secret_prompt = "SECRET-PROMPT-TEXT"
-    body = {"error": {"type": "invalid_request_error", "code": "model_not_found", "message": "The model x does not exist"}}
+    body = {"error": {"type": "invalid_request_error", "code": None, "param": "reasoning_effort",
+                      "message": "Unsupported value:\n 'x' is not supported."}}
     client = Client(Response(body, 404))
     with caplog.at_level("WARNING", logger="propintel.model"):
         with pytest.raises(ModelFailure, match="model_unavailable"):
             asyncio.run(OpenAIModel(client, "gpt-x", None).complete([{"role": "user", "content": secret_prompt}], TOOLS))
     line = caplog.text
     assert "failure=model_unavailable" in line and "status=404" in line
-    assert "code=model_not_found" in line and "type=invalid_request_error" in line
-    assert secret_prompt not in line and "does not exist" not in line
+    assert "type=invalid_request_error" in line and "param=reasoning_effort" in line
+    assert "message=\"Unsupported value: 'x' is not supported.\"" in line
+    assert secret_prompt not in line
 
 
 def test_quota_errors_are_logged_as_quota(caplog):

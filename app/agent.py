@@ -8,6 +8,7 @@ import asyncio
 from dataclasses import dataclass, field
 from decimal import Decimal
 import json
+import logging
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -16,6 +17,9 @@ from app.analytics import AnalyticsError, Unavailable
 from app.budget import BudgetUnavailable, estimate_input_tokens
 from app.grounding import unverified_numbers
 from app.model_client import MAX_REQUEST_BYTES, MODEL_OUTPUT_LIMIT, ModelFailure
+
+# Grounding failures are logged so they can be fixed. The data is synthetic; no key or personal data is in them.
+log = logging.getLogger("propintel.agent")
 from app.schemas import EvidenceId
 
 MAX_MODEL_CALLS = 6
@@ -394,6 +398,8 @@ class Agent:
                 return AgentResult("answered", answer.answer_markdown, [evidence[e]["full"] for e in cited],
                                    chart, follow_ups, usage, steps)
             steps.append({"grounding": "failed", "problems": problems})
+            log.warning("propintel.agent grounding=failed attempt=%s problems=%s", "second" if corrected else "first",
+                        " | ".join(str(p) for p in problems)[:800])
             if corrected or call_number >= MAX_MODEL_CALLS:
                 return tables_only()
             corrected = True

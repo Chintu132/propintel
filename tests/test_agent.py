@@ -379,3 +379,14 @@ def test_system_prompt_carries_the_catalog_and_rules_but_no_secrets(prompt, anal
     assert len(prompt.encode()) < 12_000
     assert {t["function"]["name"] for t in TOOLS} == {"metrics", "rank", "trend", "compare", "what_changed",
                                                        "watchlist", "property_profile", "upcoming_expirations"}
+
+
+def test_grounding_failures_are_logged_with_the_problem(analytics, budget, prompt, caplog):
+    def wrong(messages):
+        return turn(content=answer("Harbor Point delinquency is 12.3%.", evidence_ids(messages)))
+
+    model = FakeModel(turn([tool("rank", metric_id="delinquency_pct", limit=2)]), wrong, wrong)
+    with caplog.at_level("WARNING", logger="propintel.agent"):
+        run(analytics, budget, prompt, model, "Worst delinquency?")
+    lines = [r.getMessage() for r in caplog.records if r.name == "propintel.agent"]
+    assert len(lines) == 2 and all("grounding=failed" in line and "12.3" in line for line in lines)

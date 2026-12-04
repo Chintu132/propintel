@@ -1,12 +1,6 @@
 name: PropIntel deterministic checks and evaluation
 on:
   pull_request:
-  workflow_dispatch:
-    inputs:
-      approve_live:
-        description: Use the separately approved model and evaluation budget for this commit
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -18,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -30,13 +24,9 @@ jobs:
         run: docker compose down -v
 
   review_gate:
-    if: github.event_name == 'pull_request'
     needs: deterministic
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -50,59 +40,5 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -e .
-      - name: Check exact-candidate live evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          destination="$RUNNER_TEMP/propintel-live"
-          mkdir -p "$destination"
-          required="$(python -m eval.gate --check-paths --base "$BASE_SHA" --sha "$HEAD_SHA")"
-          if [[ "$required" == required ]]; then
-            runs="$(gh run list --workflow propintel.yml --event workflow_dispatch --commit "$HEAD_SHA" --status success --limit 5 --json databaseId --jq '.[].databaseId')"
-            for run_id in $runs; do
-              if gh run download "$run_id" --name "propintel-live-$HEAD_SHA" --dir "$destination"; then
-                break
-              fi
-            done
-          fi
-          python -m eval.gate --base "$BASE_SHA" --sha "$HEAD_SHA" --report "$destination/live.json"
-
-  live_evaluation:
-    if: github.event_name == 'workflow_dispatch' && inputs.approve_live
-    needs: deterministic
-    environment: propintel-live-eval
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      PROPINTEL_READER_DSN: postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55432/propintel
-      PROPINTEL_WRITER_DSN: postgresql://propintel_writer:propintel-local-writer@127.0.0.1:55432/propintel
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: python -m pip install -e .
-      - run: docker compose -p propintel-eval up -d --wait db
-      - run: python -m data.seed --reset-mini
-      - name: Run approved evaluation once
-        env:
-          PROPINTEL_ENABLE_LIVE_MODEL: "1"
-          PROPINTEL_OPENAI_API_KEY: ${{ secrets.PROPINTEL_OPENAI_API_KEY }}
-          PROPINTEL_OPENAI_MODEL: ${{ vars.PROPINTEL_OPENAI_MODEL }}
-          PROPINTEL_INPUT_USD_PER_MILLION: ${{ vars.PROPINTEL_INPUT_USD_PER_MILLION }}
-          PROPINTEL_OUTPUT_USD_PER_MILLION: ${{ vars.PROPINTEL_OUTPUT_USD_PER_MILLION }}
-          PROPINTEL_EVAL_MAX_USD: ${{ vars.PROPINTEL_EVAL_MAX_USD }}
-        run: python -m eval.run --all --mode live-model --approve-live --output "$RUNNER_TEMP/propintel-live/live.json"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: propintel-live-${{ github.sha }}
-          path: ${{ runner.temp }}/propintel-live/live.json
-          if-no-files-found: ignore
-      - run: python -m eval.gate --report "$RUNNER_TEMP/propintel-live/live.json"
-      - if: always()
-        run: docker compose -p propintel-eval down -v
+      # No trusted live artifact source is configured. Relevant PRs fail closed.
+      - run: python -m eval.gate --base "$BASE_SHA" --sha "$HEAD_SHA"

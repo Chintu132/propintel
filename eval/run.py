@@ -15,11 +15,12 @@ from app.agent import Agent, MAX_MODEL_CALLS
 from app.config import Settings
 from app.metrics import MetricReader, MetricUnavailable
 from app.model_client import (
-    FunctionCall, MAX_REQUEST_BYTES, MODEL_OUTPUT_LIMIT, ModelFailure, ModelTurn,
+    FunctionCall, MAX_METERED_INPUT, MODEL_OUTPUT_LIMIT, ModelFailure, ModelTurn,
     configured_rates, open_model,
 )
 from app.trace import TraceStore, TraceUnavailable
 from eval.score import load_cases, score
+from eval.provenance import approval_rates, fingerprints, limits, load_approval
 
 
 class FixtureMismatch(ValueError):
@@ -41,7 +42,7 @@ class ScriptedModel:
                 for index, entry in enumerate(self.plan)
             ))
         claims = [
-            {"evidence_id": result["evidence_id"], "field": name, "value": result["values"][name]}
+            {"evidence_id": result["evidence_id"], "field": name}
             for entry, result in zip(self.plan, observations, strict=True)
             if result["status"] == "observed"
             for name in entry["fields"]
@@ -68,7 +69,7 @@ def approved_budget(case_count):
         raise ValueError("Set approved token rates and a positive evaluation budget")
     # One token per encoded byte plus framing margin conservatively estimates input.
     reserve_per_call = (
-        (MAX_REQUEST_BYTES * 2) * rates[0] + MODEL_OUTPUT_LIMIT * rates[1]
+        MAX_METERED_INPUT * rates[0] + MODEL_OUTPUT_LIMIT * rates[1]
     ) / 1_000_000
     estimate = reserve_per_call * MAX_MODEL_CALLS * case_count
     if estimate > approved:
@@ -98,26 +99,41 @@ async def offline_factory():
     yield None
 
 
-async def evaluate(reader, trace, *, mode, sha, model_factory=open_model, started_clean=False):
+async def evaluate(reader, trace, *, mode, sha, model_factory=open_model, started_clean=False, approval=None):
     if mode not in ("offline", "live-model"):
         raise ValueError("Unsupported evaluation mode")
     if reader.fixture_identity() != "mini-v1":
         raise FixtureMismatch("Evaluation requires the isolated mini-v1 database")
     cases, labels = load_cases()
-    budget = approved_budget(len(cases)) if mode == "live-model" else None
+    hashes = fingerprints()
+    if reader.fixture_hash() != hashes["fixture"]:
+        raise FixtureMismatch("Seeded miniature fingerprint differs from the frozen fixture")
+    budget = None
+    if mode == "live-model":
+        rate_in, rate_out, maximum, bound = approval_rates(approval, sha, len(cases))
+        configured_budget = approved_budget(len(cases))
+        if (not started_clean or os.getenv("PROPINTEL_OPENAI_MODEL") != approval["model"]
+                or configured_rates() != (rate_in, rate_out)
+                or Decimal(configured_budget["approved_max_usd"]) != maximum):
+            raise ValueError("Live configuration differs from the owner approval")
+        budget = {"approved_max_usd": approval["max_usd"], "conservative_estimate_usd": str(bound)}
     results = []
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     started = perf_counter()
     factory = model_factory if mode == "live-model" else offline_factory
     async with factory() as live_model:
+        if mode == "live-model" and (live_model is None or live_model.model != approval["model"]):
+            raise ValueError("Live model identity differs from owner approval")
         for case in cases:
             case_started = perf_counter()
             model = live_model if live_model is not None else ScriptedModel(case["offline_plan"])
-            answer = (await Agent(reader, trace, model).run(case["question"])).model_dump(mode="json")
+            agent = Agent(reader, trace, model, capture_trace=True)
+            answer = (await agent.run(case["question"])).model_dump(mode="json")
             reasons = score(labels[case["id"]], answer)
             results.append({
                 "id": case["id"], "passed": not reasons, "misses": reasons,
                 "duration_ms": round((perf_counter() - case_started) * 1000), "answer": answer,
+                "trace": agent.recorded_steps,
             })
             if mode == "live-model" and answer["status"] == "model_unavailable":
                 # Preserve the failed call and stop instead of repeatedly hitting an unavailable provider.
@@ -125,7 +141,8 @@ async def evaluate(reader, trace, *, mode, sha, model_factory=open_model, starte
     measured = {step["model"] for row in results for step in row["answer"]["usage"]}
     return {
         "mode": mode, "fixture": "mini-v1", "candidate_sha": sha, "started_at": started_at,
-        "clean_checkout": started_clean,
+        "clean_checkout": started_clean, "fingerprints": hashes, "limits": limits(len(cases)),
+        "approval": approval if mode == "live-model" else None,
         "model": live_model.model if live_model else "offline-script", "reported_models": sorted(measured),
         "duration_ms": round((perf_counter() - started) * 1000), "budget": budget,
         "usage": usage_summary(results, mode), "results": results,
@@ -138,6 +155,7 @@ def main():
     parser.add_argument("--mode", choices=("offline", "live-model"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--approve-live", action="store_true")
+    parser.add_argument("--approval", type=Path)
     args = parser.parse_args()
     live = args.mode == "live-model"
     if live and not args.approve_live:
@@ -148,9 +166,10 @@ def main():
     try:
         sha = full_sha(require_clean=live)
         clean = live or not subprocess.check_output(["git", "status", "--porcelain"], text=True).strip()
+        approval = load_approval(args.approval, Path.cwd(), sha, 20) if live else None
         report = asyncio.run(evaluate(
             MetricReader(settings.reader_dsn), TraceStore(settings.writer_dsn),
-            mode=args.mode, sha=sha, started_clean=clean,
+            mode=args.mode, sha=sha, started_clean=clean, approval=approval,
         ))
     except (ValueError, ModelFailure, MetricUnavailable, TraceUnavailable) as error:
         parser.exit(2, f"Evaluation blocked: {error}\n")

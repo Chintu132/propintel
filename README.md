@@ -32,9 +32,22 @@ python -m eval.run --all --mode offline --output '../propintel-cp2-offline.json'
 The offline model exercises tool selection as scripted and checks the actual
 SQL results against independent expected answers. Live evaluation measures
 the provider's own tool selection and grounding. Relevant PRs require a
-passing live report for their exact head commit. A manual live evaluation
-requires a clean checkout, an explicitly enabled provider, an approved pinned
-model and budget, and per-token rate inputs. The budget check is an estimate.
-The GitHub workflow requires separately configured protected environment
-credentials when an owner chooses to enable it. No live evaluation has been
-authorized at this checkpoint.
+passing live report for their exact head commit. The current pull-request
+workflow has no live trigger, provider credentials or artifact intake.
+Relevant changes fail closed until a trusted verification path is configured.
+
+A separately authorized local evaluation requires a clean checkout and an
+owner approval record outside the candidate repository. The record binds
+`candidate_sha`, the dated `model`, exact `limits`, `max_usd`,
+`input_usd_per_million` and `output_usd_per_million`. The runner checks the
+effective configuration against that record before opening the provider.
+The gate needs the same independently supplied approval and the trusted
+report. A matching record confirms configuration. It does not authenticate
+the owner or attest the machine that produced the report.
+
+Before hosted dispatch can be enabled, confirm on the repository's trusted
+branch that the workflow and approved SHA are reviewed, the environment
+requires an independent approval and restricts allowed refs, and the provider
+credential exists only in that protected environment. Keep credential access
+out of PR jobs. Bind report intake to the trusted run and exact candidate.
+Those hosted settings have not been verified for this local checkout.

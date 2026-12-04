@@ -54,8 +54,8 @@ def tool(call_id, metric, args=None):
 def grounded(messages, *, forged=False):
     results = [json.loads(row["content"]) for row in messages if row["role"] == "tool"]
     claims = [
-        {"evidence_id": item["evidence_id"], "field": field, "value": value}
-        for item in results for field, value in item["values"].items()
+        {"evidence_id": item["evidence_id"], "field": field}
+        for item in results for field in item["values"]
     ]
     if forged:
         claims[0]["value"] = 999
@@ -75,6 +75,7 @@ def test_question_can_call_two_tools_and_trace_grounded_results(miniature, setti
     assert answer["status"] == "answered" and model.calls == 2
     assert {row["metric"] for row in answer["evidence"]} == {"get_occupancy", "get_delinquency"}
     assert any(row["value"] == 60000 for row in answer["claims"])
+    assert next(row for row in answer["claims"] if row["field"] == "unpaid_cents")["unit"] == "USD cents"
     assert answer["usage"][-1]["cached_tokens"] == 12
     admin, _ = miniature
     steps = admin.execute(
@@ -184,3 +185,12 @@ def test_api_wire_contract_and_usage_use_a_mock_transport():
     assert json.loads(request.content)["store"] is False
     assert (turn.input_tokens, turn.cached_tokens, turn.output_tokens) == (100, 25, 10)
     assert turn.estimated_cost_usd == "0.00012000"
+
+
+def test_dated_model_mismatch_is_rejected_by_transport():
+    turn = OpenAIModel(None, "gpt-approved-2026-01-01", None)._turn({
+        "model": "gpt-other-2026-01-01",
+        "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}],
+    }, 120)
+    assert turn.error == "model_identity_mismatch"
+    assert turn.model == "gpt-other-2026-01-01"

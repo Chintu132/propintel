@@ -40,3 +40,32 @@ The question endpoint accepts a short query, calls at most three model turns and
 - **Live acceptance:** Pending. No live credential or spend was authorized. No approved live baseline exists. Relevant changes fail the gate without a complete passing live report for the exact candidate SHA.
 - **Work and usage:** Codex built directly in the local repository. Approximately 16 minutes elapsed through implementation and the final regression pass. No additional owner intervention was required. Verified orchestrator practices used were bounded task scopes, evidence tied to local Git commits, deterministic checks and manual approval gates. There were zero orchestrator worker launches and zero live provider requests. Codex session token usage and account credits were not observable.
 - **CP2 transition:** Review the exact candidate and test evidence. Separately authorize any live evaluation budget and model. CP2 requires passing live evidence, a manual independent review and distinct owner approval before PI06. No push, deployment or purchases were made.
+
+## CP2 remediation — offline only
+
+The owner accepted REVISE and authorized local remediation from
+`dc9648a860411cb4373e720047329416d8a20f9a`. The original 15/20 live report,
+archive, questions, labels and fixture remain historical evidence. The
+approved review findings in the handoff and the five recorded failures
+defined the remediation.
+
+- The four tools share a catalog resolver. It normalizes case, repairs a
+  lone misrouted ID only when the question and catalog disambiguate it, and
+  preserves explicit intersections, the reporting date and the renewal
+  window. Typed IDs or clear catalog matches are supported. Fuzzy name
+  matching and date or scope comparisons are outside the resolver's scope.
+- Final model replies select evidence IDs and fields. The server renders
+  verified values and units. The answer path rejects extra values, forged
+  IDs, duplicate claims and mismatched evidence. The trace records finite
+  validation codes. The original `occ-h` completion text was not retained.
+- The live gate keeps 18/20, all critical checks and any approved comparable
+  baseline. It reconciles database trace rows, exact result bindings, the
+  approved and reported model, request and token caps, estimated usage and
+  cost. It records the prompt, fixture, cases and labels hashes. The seed
+  fingerprint identifies fixture input. It does not attest to subsequent
+  privileged database changes.
+- The repository has no configured Git remote. Local CI has no provider
+  credential reference and no live dispatch. Hosted environment protection,
+  approval identity and artifact provenance remain unverified. Live
+  evaluation requires a new, separate owner approval. CP2 and PI06 remain
+  paused pending live evidence, independent review and owner approval.

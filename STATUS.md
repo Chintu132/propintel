@@ -25,3 +25,7 @@ Codex built PI01 directly. The workflow uses the verified orchestrator practices
 ## PI02 — Synthetic data and validated facts
 
 Implemented 24 fictional communities with 181 observed dates each. A separate miniature fixture covers missing data, zero denominators, partial payments and credits, future charges, cancelled renewals, and multiple work orders per vacancy. The real Postgres tests check keys and constraints, source-to-snapshot balances, fixture isolation and reproducible content after a repeat seed. The full suite passed **21 tests in 20.93 seconds**, including PI01. The demo seed command completed successfully.
+
+## PI03 — SQL semantic layer and four tools
+
+The four parameterized tools matched independently worked answers, including weighted aggregation, scoped dates, renewal boundaries, observed zeros and unknown coverage. The reader can select the reviewed views only. The tests rejected extra SQL inputs, invalid dates and windows, direct base-table access, writes, and administrator credentials in the metric reader. **35 tests passed in 17.81 seconds** against local Postgres.

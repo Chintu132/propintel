@@ -45,3 +45,10 @@ def database_ready(settings: Settings) -> bool:
             ).fetchone() == (True,)
     except psycopg.Error:
         return False
+
+
+def reader_connection(dsn: str):
+    """Open a read-only analytics connection (the propintel_reader role)."""
+    if not dsn:
+        raise ConnectionError("Reader database is not configured")
+    return psycopg.connect(dsn, connect_timeout=3, options="-c statement_timeout=5000")

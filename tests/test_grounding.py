@@ -130,3 +130,99 @@ def test_sentences_inside_evidence_count_as_evidence():
                                    "message": "Delinquency is 8.8%, above the 5% limit. Last month: 8.4%."}])
     assert unverified_numbers("Harbor Point is above the 5% limit.", [watch]) == []
     assert unverified_numbers("Harbor Point is above the 6% limit.", [watch]) == ["6%"]
+
+
+# ---- review findings: related pairs, points, entity binding, hedged whole numbers, catalog units
+
+import random
+
+CATALOG = {"rows": [{"id": "harbor-point", "name": "Harbor Point", "units": 312},
+                    {"id": "bayfront-terrace", "name": "Bayfront Terrace", "units": 200},
+                    {"id": "willow-creek-flats", "name": "Willow Creek Flats", "units": 264}],
+           "regions": [{"id": "lakeshore", "name": "Lakeshore", "units": 2076}]}
+
+BIG_RANK = ev(
+    args={"metric_id": "occupancy_pct", "level": "property", "month": "2026-06", "order": "best", "limit": 24},
+    rows=[{"group_id": f"property-{chr(97 + n)}", "group_name": f"Property {chr(65 + n)}", "value": round(88 + (n * 37 % 100) / 14, 2),
+           "previous_value": round(88 + (n * 53 % 100) / 14, 2), "change": round(((n * 29) % 50 - 25) / 10, 2),
+           "rank": n + 1} for n in range(24)],
+    portfolio={"value": 94.1, "previous_value": 93.8}, total_groups=24)
+
+NOTICE = ev("metrics", {"metric_ids": ["notice_units", "occupancy_pct"]}, rows=[
+    {"scope": "Harbor Point", "month": "2026-06", "notice_units": 20, "occupancy_pct": 93.4},
+    {"scope": "Bayfront Terrace", "month": "2026-06", "notice_units": 17, "occupancy_pct": 91.0}])
+
+TREND = ev("trend", {"metric_ids": ["delinquency_pct"], "start": "2026-01", "end": "2026-06"}, rows=[
+    {"scope": "Harbor Point", "month": f"2026-0{n}", "delinquency_pct": v}
+    for n, v in enumerate([2.5, 3.1, 4.4, 5.9, 7.9, 8.76], 1)])
+
+
+def test_random_points_claims_on_a_24_row_rank_rarely_pass():
+    rng = random.Random(7)
+    claims = [f"{rng.randint(0, 99) / 10:.1f}" for _ in range(150)]
+    unbound = sum(not unverified_numbers(f"Occupancy rose {c} points.", [BIG_RANK]) for c in claims)
+    named = sum(not unverified_numbers(f"Property C occupancy rose {c} points.", [BIG_RANK]) for c in claims)
+    assert unbound < 70          # was 97 of 150; an unnamed sentence can only be checked for presence
+    assert named <= 12           # only that property's own change or related pairs can match
+
+
+def test_a_prior_month_value_is_not_the_current_value():
+    assert unverified_numbers("Harbor Point delinquency is 8.4%.", [RANK]) == ["8.4%"]      # last month's value
+    assert unverified_numbers("Harbor Point delinquency was 8.4% last month.", [RANK]) == []
+    assert unverified_numbers("Harbor Point delinquency is 8.8%.", [RANK]) == []
+    assert unverified_numbers("Harbor Point delinquency is 7.9%.", [TREND]) == ["7.9%"]      # May, not June
+    assert unverified_numbers("Harbor Point delinquency reached 7.9% in 2026-05.", [TREND]) == []
+    assert unverified_numbers("Harbor Point delinquency was 7.9% in May.", [TREND]) == []
+    assert unverified_numbers("Harbor Point delinquency was 7.9% in March.", [TREND]) == ["7.9%"]
+
+
+def test_units_on_notice_must_match_the_named_community_and_metric():
+    assert unverified_numbers("Harbor Point has 17 units on notice.", [NOTICE]) == ["17"]
+    assert unverified_numbers("Harbor Point has 20 units on notice.", [NOTICE]) == []
+    assert unverified_numbers("Bayfront Terrace has 17 units on notice.", [NOTICE]) == []
+    assert unverified_numbers("Harbor Point has 93.4 units on notice.", [NOTICE]) == ["93.4"]
+
+
+def test_numbers_must_belong_to_the_named_community():
+    assert unverified_numbers("Bayfront Terrace delinquency is 8.8%.", [RANK]) == ["8.8%"]
+    assert unverified_numbers("Bayfront Terrace delinquency is 5.6%.", [RANK]) == []
+    assert unverified_numbers("Harbor Point is at 8.8% while Bayfront Terrace is at 5.6%.", [RANK]) == []
+    assert unverified_numbers("Willow Creek Flats fell 0.4 points.", [RANK]) == []
+    assert unverified_numbers("Harbor Point fell 0.5 points.", [RANK]) == ["0.5 points"]
+    assert unverified_numbers("Harbor Point rose 0.4 points to 8.8%.", [RANK]) == []   # 0.35 rounds to 0.4
+
+
+def test_points_never_match_a_plain_level():
+    assert unverified_numbers("Harbor Point is 8.8 points.", [RANK]) == ["8.8 points"]
+    assert unverified_numbers("Portfolio delinquency is 3.2 points.", [RANK]) == ["3.2 points"]
+    assert unverified_numbers("Delinquency is 3.2%.", [RANK]) == []
+
+
+def test_differences_only_between_related_pairs():
+    assert unverified_numbers("Harbor Point is 3.1 points above Bayfront Terrace.", [RANK]) == []   # adjacent ranks
+    assert unverified_numbers("Delinquency rose 5.1 points over the period.", [TREND]) == ["5.1 points"]
+    assert unverified_numbers("Harbor Point rose 6.3 points since January.", [TREND]) == []          # 2.5 to 8.76
+    assert unverified_numbers("Harbor Point rose 4.0 points since January.", [TREND]) == ["4.0 points"]
+    # May to June is 0.86; January to May (2.5 to 7.9) is not a consecutive or first-to-last pair
+    assert unverified_numbers("Harbor Point rose 0.9 points in June.", [TREND]) == []
+
+
+def test_whole_percentages_need_a_hedge():
+    assert unverified_numbers("Harbor Point delinquency is 9%.", [RANK]) == ["9%"]
+    assert unverified_numbers("Harbor Point delinquency is about 9%.", [RANK]) == []
+    assert unverified_numbers("Harbor Point delinquency is roughly 9%.", [RANK]) == []
+    assert unverified_numbers("Harbor Point delinquency is ~9%.", [RANK]) == []
+    assert unverified_numbers("Harbor Point delinquency is about 10%.", [RANK]) == ["10%"]
+
+
+def test_unit_counts_come_from_the_catalog():
+    assert unverified_numbers("Harbor Point has 312 units.", [RANK], CATALOG) == []
+    assert unverified_numbers("Harbor Point has 313 units.", [RANK], CATALOG) == ["313"]
+    assert unverified_numbers("Bayfront Terrace has 312 units.", [RANK], CATALOG) == ["312"]
+    assert unverified_numbers("Lakeshore has 2,076 units.", [RANK], CATALOG) == []
+    assert unverified_numbers("The portfolio has 312 units.", [RANK], CATALOG) == ["312"]
+
+
+def test_sentences_without_a_known_name_fall_back_to_presence():
+    assert unverified_numbers("The worst property is at 8.8%.", [RANK]) == []
+    assert unverified_numbers("Lakeshore properties lead with 8.8% delinquency.", [RANK], CATALOG) == []

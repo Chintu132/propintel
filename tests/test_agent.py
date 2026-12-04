@@ -260,7 +260,7 @@ def test_budget_runs_out_midway_and_keeps_the_gathered_evidence(analytics, setti
     size = len(json.dumps({"messages": dry.requests[0][0], "tools": TOOLS}, separators=(",", ":")).encode())
     first_reservation = CONFIG.cost_micro(estimate_input_tokens(size), MODEL_OUTPUT_LIMIT)
     # the first call fits; after it settles at its real cost, the second (larger) reservation does not
-    cap = Decimal(first_reservation + 100) / 1_000_000
+    cap = Decimal(first_reservation + 100) / Decimal("0.95") / 1_000_000
     cfg = AIConfig(daily_usd=cap, monthly_usd=Decimal(10), input_usd_per_million=Decimal(1),
                    output_usd_per_million=Decimal(2), session_questions=5)
     model = script()
@@ -296,6 +296,64 @@ def test_failed_calls_are_charged_only_when_they_may_have_been_billed(analytics,
     spent, reserved = admin.execute("SELECT spent_micro, reserved_micro FROM app.ai_budget WHERE period_kind='day' "
                                     "AND period_start=%s", (clock.now.date(),)).fetchone()
     assert result.status == "failed" and reserved == 0 and (spent > 0) is charged
+
+
+def test_a_call_that_may_have_been_billed_is_charged_the_whole_reservation(analytics, budget, prompt, admin, clock):
+    result = run(analytics, budget, prompt, FakeModel(ModelFailure("model_timeout", may_be_billed=True)), "q")
+    size = len(json.dumps({"messages": [{"role": "system", "content": prompt},
+                                         {"role": "user", "content": "q"}], "tools": TOOLS},
+                          separators=(",", ":")).encode())
+    reserved = CONFIG.cost_micro(estimate_input_tokens(size), MODEL_OUTPUT_LIMIT)
+    assert result.status == "failed" and result.usage.cost_micro == reserved
+
+
+def test_the_reservation_assumes_one_token_per_request_byte():
+    assert estimate_input_tokens(48000) == 48050
+    assert CONFIG.caps_micro() == (950_000, 9_500_000)  # 5% headroom below $1 and $10
+
+
+def test_no_room_for_a_correction_goes_straight_to_tables(analytics, budget, prompt, monkeypatch):
+    import app.agent as agent_module
+
+    long_wrong = "Harbor Point delinquency is 12.3%. " + "More words without numbers. " * 80
+    wrong = lambda m: turn(content=answer(long_wrong, evidence_ids(m)))
+    script = lambda: FakeModel(turn([tool("rank", metric_id="delinquency_pct", limit=24)]), wrong, wrong)
+    dry = script()
+    run(analytics, budget, prompt, dry, "q")
+    assert dry.calls == 3  # with room, the correction happens
+    size = len(json.dumps({"messages": dry.requests[1][0], "tools": TOOLS}, separators=(",", ":")).encode())
+    monkeypatch.setattr(agent_module, "MAX_REQUEST_BYTES", size + 2600)
+    model = script()
+    result = run(analytics, budget, prompt, model, "q")
+    assert model.calls == 2 and result.status == "tables_only" and result.evidence
+    assert any(s.get("grounding") == "no room for a correction" for s in result.steps)
+
+
+def test_an_answer_cut_off_by_the_output_limit_returns_the_tables(analytics, budget, prompt):
+    model = FakeModel(turn([tool("rank", metric_id="occupancy_pct", limit=2)]), turn(error="model_output_limit"))
+    result = run(analytics, budget, prompt, model, "q")
+    assert result.status == "tables_only" and result.answer_markdown == SAFE_TABLES_MESSAGE
+    assert [e["function"] for e in result.evidence] == ["rank"] and result.usage.model_calls == 2
+
+
+def test_an_output_limit_with_nothing_gathered_is_a_plain_failure(analytics, budget, prompt):
+    result = run(analytics, budget, prompt, FakeModel(turn(error="model_output_limit")), "q")
+    assert result.status == "failed" and result.evidence == []
+
+
+def test_numbers_are_checked_against_the_named_community(analytics, settings, clock, ai_clean, prompt):
+    """A real rank result: the worst community's value cannot be written for another community."""
+    catalog = analytics.catalog()
+    top = analytics.rank(metric_id="delinquency_pct", limit=2)["rows"]
+    first, second = top[0], top[1]
+    wrong = lambda m: turn(content=answer(f"{second['group_name']} delinquency is {fmt_pct(first['value'])}.",
+                                          evidence_ids(m)))
+    fixed = lambda m: turn(content=answer(f"{second['group_name']} delinquency is {fmt_pct(second['value'])}.",
+                                          evidence_ids(m)))
+    model = FakeModel(turn([tool("rank", metric_id="delinquency_pct", limit=2)]), wrong, fixed)
+    result = asyncio.run(Agent(analytics, model, Budget(settings.writer_dsn, CONFIG, clock), prompt, catalog)
+                         .ask("q"))
+    assert result.status == "answered" and result.usage.model_calls == 3
 
 
 def test_model_reported_error_turn_is_a_failure_but_tokens_are_charged(analytics, budget, prompt, admin, clock):

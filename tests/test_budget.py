@@ -13,7 +13,9 @@ CALL = (1000, 500)
 
 
 def config(daily="0.01", monthly="0.05", **extra):
-    return AIConfig(daily_usd=Decimal(daily), monthly_usd=Decimal(monthly), **{**RATES, **extra})
+    """Caps given as the effective amounts; the configured caps are 5% higher because of the headroom."""
+    raised = lambda value: Decimal(value) / Decimal("0.95") + Decimal("0.0000005")
+    return AIConfig(daily_usd=raised(daily), monthly_usd=raised(monthly), **{**RATES, **extra})
 
 
 def row(admin, kind, start):
@@ -27,7 +29,7 @@ def test_cost_math_rounds_up_to_the_next_micro_dollar():
                    output_usd_per_million=Decimal("0.60"))
     assert cfg.cost_micro(1000, 500) == 450
     assert cfg.cost_micro(1, 0) == 1  # 0.15 micro-dollars rounds up
-    assert cfg.caps_micro() == (1_000_000, 1_000_000)
+    assert cfg.caps_micro() == (950_000, 950_000)  # 5% headroom below each cap
 
 
 def test_reserve_then_settle_to_actual_cost(settings, admin, clock, ai_clean):

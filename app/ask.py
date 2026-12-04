@@ -9,13 +9,13 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.agent import Agent, build_system_prompt
-from app.analytics import AnalyticsError, Unavailable
+from app.analytics import BY_ID, AnalyticsError, Unavailable
 from app.budget import AIConfig, Budget, BudgetUnavailable
 from app.model_client import ModelFailure, open_model
 
 DETAIL_KEYS = ("findings", "contributors", "summary", "portfolio", "trend", "unit_mix", "expirations",
                "make_ready_queue", "property", "total_groups", "note")
-EMPTY_USAGE = {"model_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": "0.000000"}
+EMPTY_USAGE = {"model_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
 
 
 def env_model_configured():
@@ -128,11 +128,13 @@ class AskService:
                             f"&level=property&ids={p['id']}")})
                     break
         if re.search(r"attention|watch|flag|risk|problem", text) or not out:
-            out.append({"label": "Properties needing attention", "path": "/api/watchlist"})
+            out.append({"label": "Communities needing attention this month", "path": "/api/watchlist"})
         if re.search(r"rank|worst|best|highest|lowest|top|bottom", text) or len(out) < 2:
             metric = ("delinquency_pct" if "delinq" in text else "avg_turn_days" if "turn" in text
                       else "renewal_conversion_3m_pct" if "renew" in text else "occupancy_pct")
-            out.append({"label": "Rank properties on this metric", "path": f"/api/rank?metric_id={metric}&order=worst&limit=5"})
+            label = BY_ID[metric].label.lower()
+            out.append({"label": f"Rank communities by {label}, weakest first",
+                        "path": f"/api/rank?metric_id={metric}&order=worst&limit=5"})
         return out[:4]
 
     def _unavailable(self, mode, message, question, evidence=None):
@@ -162,7 +164,8 @@ class AskService:
             history = await asyncio.to_thread(self._history, session_id)
             prompt = await self._system_prompt()
             async with self.model_factory() as model:
-                result = await Agent(self.analytics, model, self.budget, prompt).ask(question, history)
+                catalog = await self._load_catalog()
+                result = await Agent(self.analytics, model, self.budget, prompt, catalog).ask(question, history)
         except (ModelFailure, Unavailable, AnalyticsError, BudgetUnavailable):
             await self._give_back(session_id)
             return self._unavailable("unavailable", "The AI analyst could not be reached just now. The deterministic "

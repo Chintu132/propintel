@@ -21,3 +21,7 @@ Tests exercised the required runtime identities, an explicitly granted analytics
 Codex built PI01 directly. The workflow uses the verified orchestrator practices of bounded scope, deterministic evidence and separate review and approval records. CP2 and CP3 remain manual independent review gates. Each needs evidence for the exact candidate and separate owner authorization for the next transition.
 
 **Next task:** PI02 on `feat/pi-synthetic-data`. Implement 24 fictional communities across six months, explicit fact grain and date keys, validated relationships and an idempotent seed. Add an independently hand-calculated miniature fixture for deterministic tests and subsequent evaluation. No missing MVP dependency blocks PI02.
+
+## PI02 — Synthetic data and validated facts
+
+Implemented 24 fictional communities with 181 observed dates each. A separate miniature fixture covers missing data, zero denominators, partial payments and credits, future charges, cancelled renewals, and multiple work orders per vacancy. The real Postgres tests check keys and constraints, source-to-snapshot balances, fixture isolation and reproducible content after a repeat seed. The full suite passed **21 tests in 20.93 seconds**, including PI01. The demo seed command completed successfully.

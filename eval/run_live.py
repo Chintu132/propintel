@@ -40,13 +40,14 @@ def preflight():
 
 
 async def run(entries, analytics, budget):
-    prompt = build_system_prompt(analytics.catalog())
+    catalog = analytics.catalog()
+    prompt = build_system_prompt(catalog)
     rows, history = [], {}
     async with open_model() as model:
         for entry in entries:
             prior = [history[entry["follow_up_of"]]] if entry["follow_up_of"] in history else []
             try:
-                result = await Agent(analytics, model, budget, prompt).ask(entry["question"], prior)
+                result = await Agent(analytics, model, budget, prompt, catalog).ask(entry["question"], prior)
             except ModelFailure as failure:
                 print(f"{entry['id']}: model failure {failure}")
                 break

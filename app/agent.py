@@ -187,7 +187,7 @@ class Usage:
 
     def as_dict(self):
         return {"model_calls": self.model_calls, "tool_calls": self.tool_calls, "input_tokens": self.input_tokens,
-                "output_tokens": self.output_tokens, "cost_usd": f"{Decimal(self.cost_micro) / 1_000_000:.6f}"}
+                "output_tokens": self.output_tokens, "cost_usd": float(Decimal(self.cost_micro) / 1_000_000)}
 
 
 @dataclass
@@ -207,7 +207,8 @@ SAFE_TABLES_MESSAGE = ("I could not verify every number in my written answer aga
 
 
 class Agent:
-    def __init__(self, analytics, model, budget, system_prompt):
+    def __init__(self, analytics, model, budget, system_prompt, catalog=None):
+        self.catalog = catalog
         self.analytics = analytics
         self.model = model
         self.budget = budget
@@ -226,7 +227,7 @@ class Agent:
             turn = await self.model.complete(messages, TOOLS, tool_choice)
         except ModelFailure as failure:
             if failure.may_be_billed:
-                actual = config.cost_micro(estimate_input_tokens(encoded_size), 0)
+                actual = reservation.cost_micro  # the provider may have processed it: charge the worst case
             await asyncio.to_thread(self.budget.settle, reservation, actual)
             usage.model_calls += 1
             usage.cost_micro += actual
@@ -302,7 +303,7 @@ class Agent:
         if unknown:
             problems.append("These evidence ids were not returned by any tool this turn: " + ", ".join(unknown))
         cited = [evidence[e]["seen"] for e in dict.fromkeys(answer.evidence_ids) if e in evidence]
-        bad = unverified_numbers(answer.answer_markdown, cited)
+        bad = unverified_numbers(answer.answer_markdown, cited, self.catalog)
         if bad:
             problems.append(
                 "These numbers in answer_markdown are not in the evidence you cited: " + ", ".join(bad)
@@ -319,12 +320,11 @@ class Agent:
                 cited.append(chart["evidence_id"])
         follow_ups = []
         for text in answer.follow_ups:
-            if not unverified_numbers(text, [evidence[e]["seen"] for e in cited]):
+            if not unverified_numbers(text, [evidence[e]["seen"] for e in cited], self.catalog):
                 follow_ups.append(text)
         return cited, chart, follow_ups
 
-    @staticmethod
-    def _chart(chart, evidence):
+    def _chart(self, chart, evidence):
         item = evidence.get(chart.evidence_id)
         if item is None:
             return None
@@ -336,7 +336,7 @@ class Agent:
             if not values or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
                 return None
         cited = [item["seen"]]
-        if unverified_numbers(chart.title, cited):
+        if unverified_numbers(chart.title, cited, self.catalog):
             return None
         return chart.model_dump()
 
@@ -369,6 +369,9 @@ class Agent:
             if turn is None:
                 return AgentResult("budget_exhausted", "", all_evidence(), usage=usage, steps=steps,
                                    message="The AI budget is used up for now.")
+            if turn.error == "model_output_limit" and evidence:
+                steps.append({"model_error": turn.error})
+                return tables_only()  # the answer was cut off; the gathered data is still exact
             if turn.error:
                 steps.append({"model_error": turn.error})
                 return self._failed(evidence, usage, steps, turn.error)
@@ -394,8 +397,12 @@ class Agent:
             if corrected or call_number >= MAX_MODEL_CALLS:
                 return tables_only()
             corrected = True
-            messages.append({"role": "assistant", "content": turn.content or ""})
-            messages.append({"role": "user", "content": "Correction needed. " + " ".join(problems)})
+            fix = [{"role": "assistant", "content": turn.content or ""},
+                   {"role": "user", "content": "Correction needed. " + " ".join(problems)}]
+            if len(_dump({"messages": messages + fix, "tools": TOOLS}).encode()) > MAX_REQUEST_BYTES - 1500:
+                steps.append({"grounding": "no room for a correction"})
+                return tables_only()
+            messages.extend(fix)
         return tables_only()
 
     @staticmethod

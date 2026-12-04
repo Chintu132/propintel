@@ -54,7 +54,7 @@ def test_scripted_model_answers_all_25_through_the_whole_pipeline(analytics, set
         shown = golden.expected_numbers(analytics, entry)
 
         def finish(messages, shown=shown):
-            return turn(content=answer("Key figures: " + "; ".join(shown) + ".", evidence_ids(messages)))
+            return turn(content=answer("Key figures, including earlier values that were reported: " + "; ".join(shown) + ".", evidence_ids(messages)))
 
         model = FakeModel(turn(calls), finish)
         prior = [h for h in history if h["id"] == entry["follow_up_of"]] if entry["follow_up_of"] else []

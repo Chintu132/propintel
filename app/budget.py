@@ -11,13 +11,13 @@ Budgets reset by UTC day and calendar month because each period is its own row.
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-import math
 import os
 from uuid import UUID, uuid4
 
 import psycopg
 
 STALE_RESERVATION_MINUTES = 5
+HEADROOM = Decimal("0.95")
 MICRO = Decimal(1_000_000)
 
 
@@ -79,7 +79,8 @@ class AIConfig:
         return int(total.to_integral_value(rounding="ROUND_CEILING"))
 
     def caps_micro(self):
-        return int(self.daily_usd * MICRO), int(self.monthly_usd * MICRO)
+        """Effective caps: 5% below the configured amounts, so estimates that run a little low cannot cross them."""
+        return int(self.daily_usd * MICRO * HEADROOM), int(self.monthly_usd * MICRO * HEADROOM)
 
 
 @dataclass(frozen=True)
@@ -221,5 +222,5 @@ class Budget:
 
 
 def estimate_input_tokens(request_bytes):
-    """A deliberately high guess (2.5 bytes per token) so the reservation covers the worst case."""
-    return math.ceil(request_bytes / 2.5) + 50
+    """True worst case: one token per byte of the request (a token is never shorter than a byte)."""
+    return request_bytes + 50

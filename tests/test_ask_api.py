@@ -52,6 +52,8 @@ def test_suggestions_point_at_matching_analyses(settings, clock, ai_clean):
     assert any(p.startswith("/api/what-changed?") and "cedar-commons" in p for p in paths)
     ranking = client.post("/api/ask", json={"question": "Rank properties by delinquency"}).json()["suggestions"]
     assert any("delinquency_pct" in s["path"] for s in ranking)
+    assert "Rank communities by delinquency" in [s["label"] for s in ranking][-1]
+    assert all("this metric" not in s["label"] for s in ranking)
 
 
 def test_live_answer_has_the_contracted_shape(settings, clock, ai_clean, admin):
@@ -68,7 +70,7 @@ def test_live_answer_has_the_contracted_shape(settings, clock, ai_clean, admin):
     assert set(body["chart"]) == {"evidence_id", "type", "x", "y", "title"}
     assert body["chart"]["evidence_id"] == evidence["evidence_id"]
     assert set(body["usage"]) == USAGE_KEYS and body["usage"]["model_calls"] == 2 and body["usage"]["tool_calls"] == 1
-    assert Decimal(body["usage"]["cost_usd"]) > 0
+    assert isinstance(body["usage"]["cost_usd"], float) and body["usage"]["cost_usd"] > 0
     assert "propintel_session" in response.cookies and "httponly" in response.headers["set-cookie"].lower()
     stored = admin.execute("SELECT status, question FROM app.ai_turns WHERE trace_id = %s", (body["trace_id"],)).fetchone()
     assert stored == ("answered", "Which property has the lowest occupancy?")

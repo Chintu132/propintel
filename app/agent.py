@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from app.metrics import MetricUnavailable, UNITS, evidence_id
 from app.model_client import ModelFailure
-from app.schemas import Answer, AnswerDraft, Claim, MetricResult
+from app.schemas import Answer, AnswerDraft, Claim, MetricFilters, MetricResult
 from app.scope import ScopeRejected, occupancy_projection, resolve, supported_report, validate_request
 from app.tool_contracts import TOOL_TYPES, tool_definitions
 
@@ -105,7 +105,15 @@ class Agent:
                 try:
                     arguments = TOOL_TYPES[call.name][0].model_validate_json(call.arguments)
                 except ValidationError:
-                    return await self._finish(run, usage, status="insufficient_data", reason="invalid_tool_arguments")
+                    if call.name != "get_make_ready" or len(turn.calls) != 1 or call_ids:
+                        return await self._finish(run, usage, status="insufficient_data", reason="invalid_tool_arguments")
+                    try:
+                        proposed = json.loads(call.arguments)
+                    except (ValueError, RecursionError):
+                        proposed = None
+                    if not isinstance(proposed, dict) or proposed.keys() - MetricFilters.model_fields.keys():
+                        return await self._finish(run, usage, status="insufficient_data", reason="invalid_tool_arguments")
+                    arguments = None
                 try:
                     if catalog is None:
                         catalog = await asyncio.to_thread(self.reader.catalog)
@@ -114,6 +122,11 @@ class Agent:
                         request = validate_request(question, properties)
                         if not supported_report(question, request):
                             raise ScopeRejected("unsupported_report")
+                    if arguments is None:
+                        if request.metrics != {"get_make_ready"} or not request.property_id or request.region:
+                            return await self._finish(run, usage, status="insufficient_data",
+                                                      reason="invalid_tool_arguments")
+                        arguments = MetricFilters(as_of=request.as_of, property_id=request.property_id)
                     arguments = resolve(request, call.name, arguments, properties)
                 except ScopeRejected as rejected:
                     return await self._finish(run, usage, status="insufficient_data", reason=str(rejected))

@@ -64,7 +64,7 @@ def test_admin_dsn_environment_variable_is_used(monkeypatch, local_database):
 
 def test_seed_script_does_not_touch_roles():
     text = "".join(open(f"{seeding.ROOT}/sql/{n}").read().upper() for n in
-                   ("002_schema.sql", "003_semantic_views.sql", "004_trace_details.sql"))
+                   ("002_schema.sql", "003_semantic_views.sql", "004_trace_details.sql", "005_ai_budget.sql"))
     for word in ("CREATE ROLE", "DROP ROLE", "ALTER ROLE", "PASSWORD", "REVOKE"):
         assert word not in text
     assert "DROP SCHEMA" not in text

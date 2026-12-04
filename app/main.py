@@ -1,15 +1,21 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.analytics import Analytics, AnalyticsError, Unavailable
 from app.config import Settings
+from app.ask import AskService
 from app.db import database_ready
+from app.recordings import pinned
+from app.schemas import Question
 
 
 ASSETS = Path(__file__).parent
+SESSION_COOKIE = "propintel_session"
 
 
 def _list(text):
@@ -25,10 +31,11 @@ def _clean(values):
     return {k: v for k, v in values.items() if v is not None}
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, ask_service: AskService | None = None) -> FastAPI:
     app = FastAPI(title="PropIntel")
     config = Settings.from_env() if settings is None else settings
     analytics = Analytics(config.reader_dsn)
+    asking = AskService(config, analytics) if ask_service is None else ask_service
     app.mount("/static", StaticFiles(directory=ASSETS / "static", check_dir=False), name="static")
 
     def answer(function, **arguments):
@@ -105,6 +112,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     days: int = 90):
         return answer("upcoming_expirations", **_clean({"scope": _scope(level, ids), "month": month,
                                                          "days": days}))
+
+    @app.post("/api/ask")
+    async def ask(body: Question, request: Request, response: Response):
+        """Always answers with a mode: live, unavailable, budget_exhausted or session_limit."""
+        try:
+            session_id = UUID(request.cookies.get(SESSION_COOKIE, ""))
+        except ValueError:
+            session_id = uuid4()
+        response.set_cookie(
+            SESSION_COOKIE, str(session_id), max_age=7 * 86400, httponly=True, samesite="lax",
+            secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+        return await asking.ask(session_id, body.question)
+
+    @app.get("/api/ask/status")
+    def ask_status():
+        state = asking.status()
+        return {"live": state["live"], "budget": state["budget"]}
+
+    @app.get("/api/recorded")
+    def recorded():
+        return pinned(config.writer_dsn)
 
     return app
 

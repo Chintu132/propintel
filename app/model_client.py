@@ -13,13 +13,17 @@ import httpx2
 
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
-MAX_REQUEST_BYTES = 16000
+MAX_REQUEST_BYTES = 48000
 MAX_METERED_INPUT = MAX_REQUEST_BYTES * 2
-MODEL_OUTPUT_LIMIT = 600
+MODEL_OUTPUT_LIMIT = 900
 
 
 class ModelFailure(RuntimeError):
-    pass
+    """A call that failed. may_be_billed is True when the provider may have processed the request."""
+
+    def __init__(self, code, may_be_billed=False):
+        super().__init__(code)
+        self.may_be_billed = may_be_billed
 
 
 @dataclass(frozen=True)
@@ -45,7 +49,7 @@ class ModelTurn:
 class ModelClient(Protocol):
     model: str
 
-    async def complete(self, messages, tools) -> ModelTurn: ...
+    async def complete(self, messages, tools, tool_choice="auto") -> ModelTurn: ...
 
 
 def configured_rates():
@@ -70,13 +74,13 @@ class OpenAIModel:
         self.model = model
         self.rates = rates
 
-    async def complete(self, messages, tools):
+    async def complete(self, messages, tools, tool_choice="auto"):
         body = {
             "model": self.model, "messages": messages, "max_completion_tokens": MODEL_OUTPUT_LIMIT,
             "store": False, "service_tier": "default", "response_format": {"type": "json_object"},
         }
         if tools:
-            body.update(tools=tools, parallel_tool_calls=False)
+            body.update(tools=tools, tool_choice=tool_choice, parallel_tool_calls=True)
         encoded = json.dumps(body, separators=(",", ":")).encode()
         if len(encoded) > MAX_REQUEST_BYTES:
             raise ModelFailure("model_input_limit")
@@ -86,7 +90,7 @@ class OpenAIModel:
                     OPENAI_URL, content=encoded, headers={"Content-Type": "application/json"}
                 )
         except (TimeoutError, httpx2.TimeoutException):
-            raise ModelFailure("model_timeout") from None
+            raise ModelFailure("model_timeout", may_be_billed=True) from None
         except httpx2.RequestError:
             raise ModelFailure("model_unavailable") from None
         if response.status_code != 200:
@@ -94,7 +98,7 @@ class OpenAIModel:
         try:
             return self._turn(response.json(), len(encoded))
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-            raise ModelFailure("invalid_model_response") from None
+            raise ModelFailure("invalid_model_response", may_be_billed=True) from None
 
     def _turn(self, payload, request_bytes):
         usage = payload.get("usage") or {}
@@ -109,7 +113,7 @@ class OpenAIModel:
         message = choice["message"]
         reported_model = payload.get("model")
         if not isinstance(reported_model, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", reported_model):
-            raise ModelFailure("invalid_model_response")
+            raise ModelFailure("invalid_model_response", may_be_billed=True)
         evidence = {
             "model": reported_model, "input_tokens": inputs, "cached_tokens": cached,
             "output_tokens": outputs, "estimated_cost_usd": estimate, "request_bytes": request_bytes,

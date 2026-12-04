@@ -1,0 +1,846 @@
+{
+ "note": "Operator questions with the tool calls that answer them and the key numbers (resolved from the analytics layer, never stored here).",
+ "questions": [
+  {
+   "id": "g01",
+   "question": "Which properties have the highest delinquency right now?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "delinquency_pct",
+      "order": "worst",
+      "limit": 5
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.1.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "portfolio.value",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g02",
+   "question": "Which property has the lowest occupancy?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "occupancy_pct",
+      "order": "worst",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "portfolio.value",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g03",
+   "question": "Who has the best collections this month?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "collections_pct",
+      "order": "best",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.value",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g04",
+   "question": "Show me Harbor Point's delinquency trend since January.",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "trend",
+     "args": {
+      "metric_ids": [
+       "delinquency_pct"
+      ],
+      "scope": {
+       "level": "property",
+       "ids": [
+        "harbor-point"
+       ]
+      },
+      "start": "2026-01",
+      "end": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.delinquency_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.5.delinquency_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g05",
+   "question": "How about Bayfront Terrace?",
+   "follow_up_of": "g04",
+   "calls": [
+    {
+     "name": "trend",
+     "args": {
+      "metric_ids": [
+       "delinquency_pct"
+      ],
+      "scope": {
+       "level": "property",
+       "ids": [
+        "bayfront-terrace"
+       ]
+      },
+      "start": "2026-01",
+      "end": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.delinquency_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.5.delinquency_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g06",
+   "question": "Why did Cedar Commons occupancy drop since March?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "what_changed",
+     "args": {
+      "scope": {
+       "level": "property",
+       "ids": [
+        "cedar-commons"
+       ]
+      },
+      "from_month": "2026-03",
+      "to_month": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.[metric=occupancy_pct].from",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=occupancy_pct].to",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=vacant_not_ready_units].to",
+     "as": "count"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=avg_turn_days].to",
+     "as": "days1"
+    }
+   ]
+  },
+  {
+   "id": "g07",
+   "question": "What about Willow Creek Flats?",
+   "follow_up_of": "g06",
+   "calls": [
+    {
+     "name": "what_changed",
+     "args": {
+      "scope": {
+       "level": "property",
+       "ids": [
+        "willow-creek-flats"
+       ]
+      },
+      "from_month": "2026-03",
+      "to_month": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.[metric=renewal_conversion_pct].from",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=renewal_conversion_pct].to",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=avg_renewal_increase_pct].to",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g08",
+   "question": "Why is Harbor Point delinquency going up?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "what_changed",
+     "args": {
+      "scope": {
+       "level": "property",
+       "ids": [
+        "harbor-point"
+       ]
+      },
+      "from_month": "2026-01",
+      "to_month": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.[metric=delinquency_pct].from",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=delinquency_pct].to",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=balance_90_plus].to",
+     "as": "usd0"
+    }
+   ]
+  },
+  {
+   "id": "g09",
+   "question": "What's driving Summit View's occupancy gain?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "what_changed",
+     "args": {
+      "scope": {
+       "level": "property",
+       "ids": [
+        "summit-view"
+       ]
+      },
+      "from_month": "2026-03",
+      "to_month": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.[metric=occupancy_pct].from",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=occupancy_pct].to",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=concession_rate_pct].to",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=avg_new_effective_rent].to",
+     "as": "usd0"
+    }
+   ]
+  },
+  {
+   "id": "g10",
+   "question": "Compare occupancy across the three regions.",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "compare",
+     "args": {
+      "metric_ids": [
+       "occupancy_pct"
+      ],
+      "scopes": [
+       {
+        "level": "region",
+        "ids": [
+         "metro-north"
+        ]
+       },
+       {
+        "level": "region",
+        "ids": [
+         "lakeshore"
+        ]
+       },
+       {
+        "level": "region",
+        "ids": [
+         "southgate"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.occupancy_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.1.occupancy_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.occupancy_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g11",
+   "question": "And renewal conversion?",
+   "follow_up_of": "g10",
+   "calls": [
+    {
+     "name": "compare",
+     "args": {
+      "metric_ids": [
+       "renewal_conversion_pct"
+      ],
+      "scopes": [
+       {
+        "level": "region",
+        "ids": [
+         "metro-north"
+        ]
+       },
+       {
+        "level": "region",
+        "ids": [
+         "lakeshore"
+        ]
+       },
+       {
+        "level": "region",
+        "ids": [
+         "southgate"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.renewal_conversion_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.renewal_conversion_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g12",
+   "question": "Which properties need attention this month and why?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "watchlist",
+     "args": {}
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g13",
+   "question": "How is Cedar Commons doing overall?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "property_profile",
+     "args": {
+      "property_id": "cedar-commons"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.[metric=occupancy_pct].value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=avg_turn_days].value",
+     "as": "days1"
+    },
+    {
+     "call": 0,
+     "path": "rows.[metric=vacant_not_ready_units].value",
+     "as": "count"
+    }
+   ]
+  },
+  {
+   "id": "g14",
+   "question": "How many leases expire at Cedar Commons in the next 60 days?",
+   "follow_up_of": "g13",
+   "calls": [
+    {
+     "name": "upcoming_expirations",
+     "args": {
+      "scope": {
+       "level": "property",
+       "ids": [
+        "cedar-commons"
+       ]
+      },
+      "days": 60
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "summary.0.expiring",
+     "as": "count"
+    },
+    {
+     "call": 0,
+     "path": "summary.0.renewed",
+     "as": "count"
+    }
+   ]
+  },
+  {
+   "id": "g15",
+   "question": "How many leases expire across the portfolio in the next 30 days?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "upcoming_expirations",
+     "args": {
+      "scope": {
+       "level": "portfolio",
+       "ids": []
+      },
+      "days": 30
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "summary.0.expiring",
+     "as": "count"
+    }
+   ]
+  },
+  {
+   "id": "g16",
+   "question": "What are average in-place and market rents across the portfolio?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "metrics",
+     "args": {
+      "metric_ids": [
+       "avg_in_place_rent",
+       "avg_market_rent"
+      ],
+      "scope": {
+       "level": "portfolio",
+       "ids": []
+      },
+      "month": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.avg_in_place_rent",
+     "as": "usd0"
+    },
+    {
+     "call": 0,
+     "path": "rows.0.avg_market_rent",
+     "as": "usd0"
+    }
+   ]
+  },
+  {
+   "id": "g17",
+   "question": "Which properties have the slowest turn times?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "avg_turn_days",
+      "order": "worst",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "days1"
+    },
+    {
+     "call": 0,
+     "path": "rows.1.value",
+     "as": "days1"
+    },
+    {
+     "call": 0,
+     "path": "portfolio.value",
+     "as": "days1"
+    }
+   ]
+  },
+  {
+   "id": "g18",
+   "question": "Did Summit View's concessions change its new-lease rent between March and June?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "compare",
+     "args": {
+      "metric_ids": [
+       "concession_rate_pct",
+       "avg_new_effective_rent"
+      ],
+      "scope": {
+       "level": "property",
+       "ids": [
+        "summit-view"
+       ]
+      },
+      "months": [
+       "2026-03",
+       "2026-06"
+      ]
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.avg_new_effective_rent",
+     "as": "usd0"
+    },
+    {
+     "call": 0,
+     "path": "rows.1.avg_new_effective_rent",
+     "as": "usd0"
+    },
+    {
+     "call": 0,
+     "path": "rows.1.concession_rate_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g19",
+   "question": "How have move-outs at Willow Creek Flats moved this year?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "trend",
+     "args": {
+      "metric_ids": [
+       "move_outs"
+      ],
+      "scope": {
+       "level": "property",
+       "ids": [
+        "willow-creek-flats"
+       ]
+      },
+      "start": "2026-01",
+      "end": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.move_outs",
+     "as": "count"
+    },
+    {
+     "call": 0,
+     "path": "rows.5.move_outs",
+     "as": "count"
+    }
+   ]
+  },
+  {
+   "id": "g20",
+   "question": "Compare renewal conversion by region over the last 6 months.",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "metrics",
+     "args": {
+      "metric_ids": [
+       "renewal_conversion_pct"
+      ],
+      "scope": {
+       "level": "portfolio",
+       "ids": []
+      },
+      "start": "2026-01",
+      "end": "2026-06",
+      "group_by": "region"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.renewal_conversion_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.renewal_conversion_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g21",
+   "question": "How is portfolio collections trending this year?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "trend",
+     "args": {
+      "metric_ids": [
+       "collections_pct"
+      ],
+      "scope": {
+       "level": "portfolio",
+       "ids": []
+      },
+      "start": "2026-01",
+      "end": "2026-06"
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.collections_pct",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.5.collections_pct",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g22",
+   "question": "Where is the make-ready backlog worst?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "vacant_not_ready_units",
+      "order": "worst",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "count"
+    },
+    {
+     "call": 0,
+     "path": "rows.1.value",
+     "as": "count"
+    },
+    {
+     "call": 0,
+     "path": "portfolio.value",
+     "as": "count"
+    }
+   ]
+  },
+  {
+   "id": "g23",
+   "question": "Who are our top occupancy performers?",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "occupancy_pct",
+      "order": "best",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.value",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g24",
+   "question": "Rank the regions by occupancy.",
+   "follow_up_of": null,
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "occupancy_pct",
+      "level": "region",
+      "order": "best",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.value",
+     "as": "pct1"
+    }
+   ]
+  },
+  {
+   "id": "g25",
+   "question": "Show me the same for delinquency.",
+   "follow_up_of": "g24",
+   "calls": [
+    {
+     "name": "rank",
+     "args": {
+      "metric_id": "delinquency_pct",
+      "level": "region",
+      "order": "worst",
+      "limit": 3
+     }
+    }
+   ],
+   "numbers": [
+    {
+     "call": 0,
+     "path": "rows.0.value",
+     "as": "pct1"
+    },
+    {
+     "call": 0,
+     "path": "rows.2.value",
+     "as": "pct1"
+    }
+   ]
+  }
+ ]
+}

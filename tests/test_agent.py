@@ -116,11 +116,11 @@ def test_unsupported_question_can_abstain_without_metrics(miniature, settings):
 
 def test_forged_number_is_never_returned(miniature, settings):
     model = ScriptedModel(
-        ModelTurn("offline-test", calls=(tool("one", "get_occupancy"),)),
+        ModelTurn("offline-test", calls=(tool("one", "get_occupancy"), tool("two", "get_delinquency"))),
         lambda messages: grounded(messages, forged=True),
     )
     result = pinned_client(miniature, settings, model).post(
-        "/question", json={"question": "Harbor occupancy, 2026-06-30"}
+        "/question", json={"question": "Harbor occupancy and delinquency, 2026-06-30"}
     ).json()
     assert result["reason"] == "ungrounded_answer"
     assert result["claims"] == [] and result["evidence"] == []
@@ -143,7 +143,7 @@ def test_model_call_limit(miniature, settings):
         for number in range(3)
     ))
     result = pinned_client(miniature, settings, model).post(
-        "/question", json={"question": "Harbor occupancy on 2026-06-30"}
+        "/question", json={"question": "Harbor occupancy and delinquency on 2026-06-30"}
     ).json()
     assert result["reason"] == "model_call_limit" and model.calls == 3
 

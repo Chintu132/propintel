@@ -43,13 +43,15 @@ def test_replay_recorded_routing_proposals(miniature, settings, case, metric, ar
 
 def test_valid_harbor_sql_then_representative_malformed_completion(miniature, settings):
     # The original completion was never retained. Exercise the observed failure class.
+    question = "Harbor occupancy and delinquency on 2026-06-30"
+    calls = [tool("one", "get_occupancy"), tool("two", "get_delinquency")]
     malformed = ModelTurn("offline-test", content='{"claims": [synthetic-marker')
-    result, steps = answer(miniature, settings, QUESTIONS["occ-h"], [tool("one", "get_occupancy")], malformed)
+    result, steps = answer(miniature, settings, question, calls, malformed)
     assert result["reason"] == "invalid_answer" and result["claims"] == []
-    assert [detail["status"] for kind, detail in steps if kind == "tool"] == ["observed"]
+    assert [detail["status"] for kind, detail in steps if kind == "tool"] == ["observed", "observed"]
     assert steps[-1][1]["diagnostic"] == "answer_json"
     assert "synthetic-marker" not in json.dumps(steps)
-    result, _ = answer(miniature, settings, QUESTIONS["occ-h"], [tool("one", "get_occupancy")])
+    result, _ = answer(miniature, settings, question, calls)
     assert result["status"] == "answered"
     assert next(claim for claim in result["claims"] if claim["field"] == "occupancy_pct")["value"] == 66.67
 
@@ -60,7 +62,7 @@ def test_valid_harbor_sql_then_representative_malformed_completion(miniature, se
 ])
 def test_untrusted_final_selections_never_become_claims(miniature, settings, change, diagnostic):
     def final(messages):
-        evidence = json.loads(messages[-1]["content"])
+        evidence = next(json.loads(row["content"]) for row in messages if row["role"] == "tool")
         item = {"evidence_id": evidence["evidence_id"], "field": "occupied_units"}
         if change == "unknown_id":
             item["evidence_id"] = "ev-" + "b" * 24
@@ -71,7 +73,10 @@ def test_untrusted_final_selections_never_become_claims(miniature, settings, cha
         claims = [item, item] if change == "duplicate" else [item]
         return ModelTurn("offline-test", content=json.dumps({"status": "answered", "claims": claims}))
 
-    result, steps = answer(miniature, settings, QUESTIONS["occ-h"], [tool("one", "get_occupancy")], final)
+    result, steps = answer(
+        miniature, settings, "Harbor occupancy and delinquency on 2026-06-30",
+        [tool("one", "get_occupancy"), tool("two", "get_delinquency")], final,
+    )
     assert result["claims"] == [] and result["reason"] == "ungrounded_answer"
     assert steps[-1][1]["diagnostic"] == diagnostic
 
@@ -298,6 +303,69 @@ def test_answer_cannot_omit_requested_metric(alternate_catalog, settings):
         [tool("one", "get_occupancy", DAY | {"region": "prairie"})],
     )
     assert result["reason"] == "incomplete_request" and not result["claims"]
+
+
+@pytest.mark.parametrize(("case", "metric"), [
+    ("occ-h", "get_occupancy"),
+    ("del-h", "get_delinquency"),
+])
+def test_complete_observed_report_never_requests_malformed_final_turn(miniature, settings, case, metric):
+    # The historical payloads were not retained. This represents answer_shape.
+    would_fail = ModelTurn("offline-test", content='{"status":"answered","claims":[{"field":"count"}]}')
+    result, steps = answer(miniature, settings, QUESTIONS[case], [tool("one", metric)], would_fail)
+    expected = LABELS[case]["expectations"][0]
+    assert result["status"] == "answered" and result["evidence"][0]["filters"] == expected["filters"]
+    assert {claim["field"]: claim["value"] for claim in result["claims"]} == expected["values"]
+    assert all(claim["unit"] == result["evidence"][0]["units"][claim["field"]] for claim in result["claims"])
+    assert [kind for kind, _ in steps] == ["model", "tool", "outcome"]
+    assert steps[-1][1]["rendering"] == "verified_sql"
+
+
+@pytest.mark.parametrize(("metric", "words", "values"), [
+    ("get_occupancy", "occupancy percent", {"occupied_units": 2, "rentable_units": 3, "occupancy_pct": 66.67}),
+    ("get_delinquency", "total unpaid and due charge counts",
+     {"due_charges": 0, "unpaid_charges": 0, "due_cents": 0, "unpaid_cents": 0}),
+])
+def test_other_community_reports_are_rendered_from_sql(alternate_catalog, settings, metric, words, values):
+    result, steps = answer(
+        alternate_catalog, settings, f"Show the Prairie region {words} on 2026-06-30.",
+        [tool("one", metric, DAY | {"region": "prairie"})],
+        ModelTurn("offline-test", content='{"claims":null}'),
+    )
+    assert {claim["field"]: claim["value"] for claim in result["claims"]} == values
+    assert result["evidence"][0]["filters"]["region"] == "prairie"
+    assert [kind for kind, _ in steps] == ["model", "tool", "outcome"]
+
+
+@pytest.mark.parametrize(("question", "metric"), [
+    ("Occupancy in Prairie on 2026-06-30 by building", "get_occupancy"),
+    ("Delinquency rate in Prairie on 2026-06-30", "get_delinquency"),
+    ("Occupancy in Prairie on 2026-06-30 with tenant names", "get_occupancy"),
+])
+def test_unsupported_output_does_not_fall_back_to_a_partial_report(alternate_catalog, settings, question, metric):
+    result, steps = answer(
+        alternate_catalog, settings, question, [tool("one", metric, DAY | {"region": "prairie"})],
+    )
+    assert result["reason"] == "unsupported_report" and not result["claims"]
+    assert all(kind != "tool" for kind, _ in steps)
+
+
+def test_partial_sql_record_is_never_rendered(alternate_catalog, settings, monkeypatch):
+    call = MetricReader.call
+
+    def partial(self, name, args):
+        proof = call(self, name, args)
+        payload = proof.model_dump(exclude={"evidence_id"})
+        payload["values"].pop("rentable_units")
+        return type(proof)(**payload, evidence_id=evidence_id(payload))
+
+    monkeypatch.setattr(MetricReader, "call", partial)
+    result, steps = answer(
+        alternate_catalog, settings, "Occupancy in Prairie on 2026-06-30",
+        [tool("one", "get_occupancy", DAY | {"region": "prairie"})],
+    )
+    assert result["reason"] == "evidence_mismatch" and not result["claims"]
+    assert next(detail["status"] for kind, detail in steps if kind == "tool") == "rejected_evidence"
 
 
 def test_local_ci_has_no_live_dispatch_provider_secrets_or_candidate_artifact_download():

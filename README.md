@@ -62,3 +62,10 @@ or multiple dates, and mixed-metric questions with an explicit renewal
 window require clarification. Unsupported calendar units, ranges and
 past-looking windows also require clarification. The endpoint returns
 `insufficient_data` with a bounded reason and clarification where applicable.
+
+For a straightforward single-metric question, the model selects the tool.
+Once the tool returns its complete verified record, the server renders the
+values, units and evidence IDs without a final model response. Requests
+must use supported metric wording and fields. Unsupported projections
+require clarification. Multi-metric questions still use model selections
+that the server checks against the complete requested evidence.

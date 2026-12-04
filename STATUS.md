@@ -90,3 +90,13 @@ definitions and 18/20 gate remain the baseline.
   provider credentials stay outside the privileged jobs. The
   [owner setup](docs/cp2-trusted-ci.md) remains pending because the project
   has no GitHub remote. No hosted status or paid rerun was performed.
+
+## CP2 direct rendering remediation
+
+The two misses in the historical 18/20 run produced correct SQL for the
+requested scope. Both stopped at `answer_shape` in the final model turn.
+This candidate renders a complete, verified single-metric record on the
+server and preserves the model for tool selection and multi-metric
+selections. Unrecognized report requests abstain. Partial, mismatched,
+unknown and unsupported evidence cannot be rendered as a complete report.
+The frozen evaluation and the comparable live baseline remain unchanged.

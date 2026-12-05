@@ -12,7 +12,8 @@ from fakes import FakeModel, answer, evidence_ids, factory_for, fmt_pct, last_re
 
 CONFIG = AIConfig(daily_usd=Decimal("1"), monthly_usd=Decimal("10"), input_usd_per_million=Decimal(1),
                   output_usd_per_million=Decimal(2), session_questions=3)
-TOP_KEYS = {"mode", "status", "answer_markdown", "message", "evidence", "chart", "follow_ups", "usage", "trace_id", "suggestions"}
+TOP_KEYS = {"mode", "status", "answer_markdown", "message", "evidence", "chart", "follow_ups", "usage", "trace_id",
+            "proposals", "suggestions"}
 USAGE_KEYS = {"model_calls", "tool_calls", "input_tokens", "output_tokens", "cost_usd"}
 
 

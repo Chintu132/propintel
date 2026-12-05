@@ -1,5 +1,5 @@
 """Small shared types. Evidence ids look like ev-<24 hex characters>."""
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,3 +18,10 @@ class EvidenceReference(BaseModel):
 
     evidence_id: EvidenceId
     field: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["approve", "reject"]
+    note: Annotated[str, Field(max_length=300)] | None = None

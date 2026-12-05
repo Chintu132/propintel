@@ -3,12 +3,14 @@ import asyncio
 import json
 import os
 import re
+import time
 from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app.agent import Agent, build_system_prompt
+from app import ops, proposals as queue
+from app.agent import Agent, Usage, build_system_prompt
 from app.analytics import BY_ID, AnalyticsError, Unavailable
 from app.budget import AIConfig, Budget, BudgetUnavailable
 from app.model_client import ModelFailure, open_model
@@ -85,6 +87,7 @@ class AskService:
         return history
 
     def _store(self, trace_id, session_id, question, result, evidence, chart, follow_ups):
+        """Save the turn, then its proposals. Returns the saved proposals (with ids); empty if they couldn't be saved."""
         try:
             with self._connect() as conn:
                 conn.execute(
@@ -93,9 +96,21 @@ class AskService:
                     (trace_id, session_id, question, "answered" if result.status == "answered" else "tables_only",
                      result.answer_markdown, _jsonb(evidence), _jsonb(chart), _jsonb(follow_ups),
                      _jsonb(result.steps), _jsonb(result.usage.as_dict())))
-            return True
+                if not result.proposals:
+                    return []
+                try:
+                    # A savepoint, so a problem with the queue never loses the answered turn.
+                    with conn.transaction():
+                        return queue.insert(conn, trace_id, session_id, result.proposals)
+                except psycopg.Error:
+                    return []
         except (psycopg.Error, BudgetUnavailable):
-            return False
+            return None
+
+    def _record(self, started, status, usage, steps=(), trace_id=None, error=None, proposals=0):
+        tools = [s["tool"] for s in steps if isinstance(s, dict) and s.get("tool")]
+        latency = (time.monotonic() - started) * 1000
+        return ops.record_run(self.settings.writer_dsn, status, latency, usage, tools, trace_id, error, proposals)
 
     async def _system_prompt(self):
         if self._prompt is None:
@@ -139,7 +154,7 @@ class AskService:
 
     def _unavailable(self, mode, message, question, evidence=None):
         return {"mode": mode, "status": None, "answer_markdown": message, "message": message, "evidence": evidence or [],
-                "chart": None, "follow_ups": [], "usage": dict(EMPTY_USAGE), "trace_id": None,
+                "chart": None, "follow_ups": [], "usage": dict(EMPTY_USAGE), "trace_id": None, "proposals": [],
                 "suggestions": self._suggestions(question)}
 
     # ------------------------------------------------------------------ the question
@@ -160,13 +175,15 @@ class AskService:
         except BudgetUnavailable:
             return self._unavailable("unavailable", "The AI analyst is temporarily unavailable. The deterministic "
                                      "analyses below still work.", question)
+        started = time.monotonic()
         try:
             history = await asyncio.to_thread(self._history, session_id)
             prompt = await self._system_prompt()
             async with self.model_factory() as model:
                 catalog = await self._load_catalog()
                 result = await Agent(self.analytics, model, self.budget, prompt, catalog).ask(question, history)
-        except (ModelFailure, Unavailable, AnalyticsError, BudgetUnavailable):
+        except (ModelFailure, Unavailable, AnalyticsError, BudgetUnavailable) as error:
+            await asyncio.to_thread(self._record, started, "failed", Usage(), error=type(error).__name__)
             await self._give_back(session_id)
             return self._unavailable("unavailable", "The AI analyst could not be reached just now. The deterministic "
                                      "analyses below still work.", question)
@@ -174,13 +191,23 @@ class AskService:
         usage = result.usage.as_dict()
         if result.status in ("answered", "tables_only"):
             trace_id = uuid4()
-            await asyncio.to_thread(self._store, trace_id, session_id, question, result, evidence, result.chart,
-                                    result.follow_ups)
+            saved = await asyncio.to_thread(self._store, trace_id, session_id, question, result, evidence,
+                                            result.chart, result.follow_ups)
+            await asyncio.to_thread(self._record, started, result.status, result.usage, result.steps,
+                                    trace_id if saved is not None else None,
+                                    proposals=len(saved or []))
+            answer_text = result.answer_markdown
+            if result.proposals and not saved:
+                answer_text += ("\n\n_Note: the proposed follow-ups could not be queued, so nothing is waiting "
+                                "for approval._")
             # "answered" means every number in the text passed the grounding check; "tables_only" means
             # the text was dropped and only the exact tool results are shown.
-            return {"mode": "live", "status": result.status, "answer_markdown": result.answer_markdown, "message": None,
+            return {"mode": "live", "status": result.status, "answer_markdown": answer_text, "message": None,
                     "evidence": evidence, "chart": result.chart, "follow_ups": result.follow_ups, "usage": usage,
-                    "trace_id": str(trace_id), "suggestions": []}
+                    "trace_id": str(trace_id) if saved is not None else None, "proposals": saved or [],
+                    "suggestions": []}
+        await asyncio.to_thread(self._record, started, result.status, result.usage, result.steps,
+                                error=result.message)
         await self._give_back(session_id)
         if result.status == "budget_exhausted":
             payload = self._unavailable("budget_exhausted", "The AI analyst has used its budget for now. Here is the "

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 import json
 import logging
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -30,6 +31,13 @@ HISTORY_TURNS = 3
 
 TOOL_NAMES = ("metrics", "rank", "trend", "compare", "what_changed", "watchlist", "property_profile",
               "upcoming_expirations")
+
+# The one tool that is not a read. It only queues a proposal for a person to approve; nothing is executed.
+PROPOSAL_TOOL = "propose_follow_up"
+PROPOSAL_ACTIONS = ("call_property_manager", "review_delinquent_accounts", "review_renewal_pricing",
+                    "speed_up_make_readies", "review_leasing_activity")
+MAX_PROPOSALS = 3
+MAX_REASON_CHARS = 300
 
 _SCOPE = {
     "type": "object", "description": "Where to look. level portfolio takes no ids; region and property need ids.",
@@ -74,6 +82,12 @@ TOOLS = [
           {"property_id": {"type": "string"}, "month": _MONTH}, ["property_id"]),
     _tool("upcoming_expirations", "Leases ending in the next 30, 60 or 90 days after a month end, with status.",
           {"scope": _SCOPE, "month": _MONTH, "days": {"type": "integer", "enum": [30, 60, 90]}}),
+    _tool(PROPOSAL_TOOL, "Queue a follow-up action on one property for a person to approve. It does not do the "
+          "action. The reason must use only numbers from the cited evidence.",
+          {"property_id": {"type": "string"}, "action": {"type": "string", "enum": list(PROPOSAL_ACTIONS)},
+           "reason": {"type": "string", "maxLength": MAX_REASON_CHARS},
+           "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}},
+          ["property_id", "action", "reason", "evidence_ids"]),
 ]
 
 
@@ -124,6 +138,9 @@ Rules:
 6. Be concise: a short direct answer first, then up to a few bullets or a small table. Suggest next steps that follow
    from the numbers (who to call, what to check), never invent facts.
 7. Cite the evidence ids of the tool results you used. Offer up to 3 short follow-up questions.
+8. When the user asks you to act, or a clear next step follows from the numbers, you may call propose_follow_up
+   (at most 3 per question). It only queues the proposal for a person to approve. Never say an action was taken,
+   scheduled or sent; say it is waiting for approval.
 
 Reply with one JSON object only:
 {"answer_markdown": "...", "evidence_ids": ["ev-..."], "chart": null, "follow_ups": ["..."]}
@@ -204,6 +221,7 @@ class AgentResult:
     usage: Usage = field(default_factory=Usage)
     steps: list = field(default_factory=list)
     message: str | None = None
+    proposals: list = field(default_factory=list)  # queued follow-ups, waiting for a person to approve
 
 
 SAFE_TABLES_MESSAGE = ("I could not verify every number in my written answer against the data, so I am showing the "
@@ -252,7 +270,7 @@ class Agent:
         return turn
 
     # ---- tools
-    def _run_tool(self, call, messages_size, evidence, usage, steps):
+    def _run_tool(self, call, messages_size, evidence, usage, steps, proposals):
         name = call.name
         step = {"tool": name}
         steps.append(step)
@@ -260,9 +278,9 @@ class Agent:
             step["status"] = "limit"
             return {"error": f"Tool call limit reached ({MAX_TOOL_CALLS}). Answer with the results you have."}
         usage.tool_calls += 1
-        if name not in TOOL_NAMES:
+        if name not in TOOL_NAMES and name != PROPOSAL_TOOL:
             step["status"] = "unknown_tool"
-            return {"error": f"Unknown tool '{name}'. Available tools: {', '.join(TOOL_NAMES)}."}
+            return {"error": f"Unknown tool '{name}'. Available tools: {', '.join(TOOL_NAMES + (PROPOSAL_TOOL,))}."}
         if len(call.arguments or "") > MAX_TOOL_ARGUMENT_CHARS:
             step["status"] = "arguments_too_long"
             return {"error": "Arguments are too long."}
@@ -275,6 +293,8 @@ class Agent:
             step["status"] = "bad_json"
             return {"error": "Arguments must be a JSON object."}
         step["args"] = args
+        if name == PROPOSAL_TOOL:
+            return self._propose(args, evidence, step, proposals)
         try:
             result = self.analytics.call(name, args)
         except AnalyticsError as error:
@@ -290,6 +310,47 @@ class Agent:
         step["status"] = "ok"
         step["evidence_id"] = result["evidence_id"]
         return seen
+
+    def _propose(self, args, evidence, step, proposals):
+        """Check a proposed follow-up and queue it. Nothing is executed here or later without a person's approval."""
+        def refuse(problem):
+            step["status"] = "invalid"
+            step["error"] = problem
+            return {"error": problem}
+
+        if len(proposals) >= MAX_PROPOSALS:
+            return refuse(f"Proposal limit reached ({MAX_PROPOSALS}).")
+        if set(args) != {"property_id", "action", "reason", "evidence_ids"}:
+            return refuse("Give exactly property_id, action, reason and evidence_ids.")
+        property_id, action, reason, cited = args["property_id"], args["action"], args["reason"], args["evidence_ids"]
+        if action not in PROPOSAL_ACTIONS:
+            return refuse(f"Unknown action. Use one of: {', '.join(PROPOSAL_ACTIONS)}.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON_CHARS:
+            return refuse(f"reason must be text of 1 to {MAX_REASON_CHARS} characters.")
+        if not isinstance(cited, list) or not cited or not all(isinstance(e, str) for e in cited):
+            return refuse("evidence_ids must list the evidence ids the reason is based on.")
+        unknown = [e for e in cited if e not in evidence]
+        if unknown:
+            return refuse("These evidence ids were not returned by any tool this turn: " + ", ".join(unknown))
+        catalog = self.catalog if self.catalog is not None else self.analytics.catalog()
+        names = {p["id"]: p["name"] for p in catalog["rows"]}
+        if property_id not in names:
+            return refuse(f"Unknown property id '{property_id}'.")
+        if any(p["property_id"] == property_id and p["action"] == action for p in proposals):
+            return refuse("That follow-up is already queued.")
+        others = [name for pid, name in names.items() if pid != property_id
+                  and re.search(r"\b" + re.escape(name) + r"\b", reason, re.IGNORECASE)]
+        if others:
+            return refuse("The reason may only talk about the proposed property, not " + ", ".join(others) + ".")
+        # The reason is about this property, so check it as if it named the property.
+        bad = unverified_numbers(f"{names[property_id]}: {reason}", [evidence[e]["seen"] for e in cited], catalog)
+        if bad:
+            return refuse("These numbers in reason are not in the cited evidence: " + ", ".join(bad))
+        proposals.append({"property_id": property_id, "property_name": names[property_id], "action": action,
+                          "reason": reason.strip(), "evidence_ids": list(dict.fromkeys(cited))})
+        step["status"] = "queued"
+        return {"queued": True, "status": "pending_approval",
+                "note": "Queued for a person to approve. Nothing has been done yet."}
 
     # ---- final answer handling
     @staticmethod
@@ -346,7 +407,7 @@ class Agent:
 
     # ---- the loop
     async def ask(self, question, history=()):
-        usage, steps, evidence = Usage(), [], {}
+        usage, steps, evidence, proposals = Usage(), [], {}, []
         messages = [{"role": "system", "content": self.system_prompt}]
         if history:
             context = [{"question": h["question"], "answer": h["answer"][:700], "tools": h.get("tools", [])}
@@ -360,7 +421,8 @@ class Agent:
             return [item["full"] for item in evidence.values()]
 
         def tables_only():
-            return AgentResult("tables_only", SAFE_TABLES_MESSAGE, all_evidence(), usage=usage, steps=steps)
+            return AgentResult("tables_only", SAFE_TABLES_MESSAGE, all_evidence(), usage=usage, steps=steps,
+                               proposals=proposals)
 
         for call_number in range(1, MAX_MODEL_CALLS + 1):
             try:
@@ -386,7 +448,8 @@ class Agent:
                 for call in turn.calls:
                     size = len(_dump(messages).encode())
                     try:
-                        output = await asyncio.to_thread(self._run_tool, call, size, evidence, usage, steps)
+                        output = await asyncio.to_thread(self._run_tool, call, size, evidence, usage, steps,
+                                                         proposals)
                     except Unavailable:
                         return self._failed(evidence, usage, steps, "data_unavailable")
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": _dump(output)})
@@ -396,7 +459,7 @@ class Agent:
             if not problems:
                 cited, chart, follow_ups = self._finish(answer, evidence)
                 return AgentResult("answered", answer.answer_markdown, [evidence[e]["full"] for e in cited],
-                                   chart, follow_ups, usage, steps)
+                                   chart, follow_ups, usage, steps, proposals=proposals)
             steps.append({"grounding": "failed", "problems": problems})
             log.warning("propintel.agent grounding=failed attempt=%s problems=%s", "second" if corrected else "first",
                         " | ".join(str(p) for p in problems)[:800])

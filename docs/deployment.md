@@ -49,13 +49,15 @@ This creates `propintel_v2` (if missing) with the same logins and grants, then l
 
 ## Live AI analyst (optional)
 
-The seed also creates the `app` tables the analyst uses for its budget, per-session question counts and answered turns. Live mode stays off unless all of these are set; with any missing or not positive it answers every question with a pointer to the analyses that need no AI.
+The seed also creates the `app` tables the analyst uses for its budget, per-session question counts, answered turns, the approval queue (`app.ai_proposals`) and run tracking (`app.ai_runs`). Those last two come from `sql/006_ai_ops.sql`. On a database seeded before they existed, either reseed or run that file once as the owner before deploying the new release: `psql "$PROPINTEL_ADMIN_DSN" -f sql/006_ai_ops.sql` (it is safe to run more than once). Until it has run, proposals can't be queued (the answer says so), runs aren't tracked and `/api/ops` returns 503; answers and everything else keep working. Live mode stays off unless all of these are set; with any missing or not positive it answers every question with a pointer to the analyses that need no AI.
 
 - `PROPINTEL_ENABLE_LIVE_MODEL=1`, `PROPINTEL_OPENAI_API_KEY`, `PROPINTEL_OPENAI_MODEL`
 - `PROPINTEL_INPUT_USD_PER_MILLION` and `PROPINTEL_OUTPUT_USD_PER_MILLION` (dollars per million tokens)
 - `PROPINTEL_AI_DAILY_USD` (default 0.10), `PROPINTEL_AI_MONTHLY_USD` (default 3.00), `PROPINTEL_AI_SESSION_QUESTIONS` (default 5)
 
-Set `PROPINTEL_OPENAI_MODEL` to the model you want to use and run `python -m eval.run_live` first; it scores the 25 golden questions against the real model under the same caps, so you can check the model before turning live mode on.
+Set `PROPINTEL_OPENAI_MODEL` to the model you want to use and run `python -m eval.run_live` first; it scores the 25 golden questions and the guardrail cases against the real model under the same caps and saves the scores to `eval/results/`, so you can check the model before turning live mode on.
+
+To switch the AI off at any time, unset `PROPINTEL_ENABLE_LIVE_MODEL` (or set it to anything other than `1`) and redeploy. The dashboard, report and analysis buttons keep working without it. See the [runbook](runbook.md).
 
 Budgets reset by UTC day and calendar month. Pin a good live answer as a recorded demo with `python -m app.recordings pin <trace_id>` (uses `PROPINTEL_WRITER_DSN`); `GET /api/recorded` serves pinned answers.
 

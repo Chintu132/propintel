@@ -15,7 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==8.4.2"]
+dev = ["pytest==8.4.2", "mcp==2.3.0"]
+mcp = ["mcp==2.3.0"]
 ui = ["playwright>=1.49"]
 
 [tool.setuptools]

@@ -58,6 +58,7 @@ def seed(connection, tables=None):
         )
         run_file(connection, "003_semantic_views.sql")
         run_file(connection, "005_ai_budget.sql")
+        run_file(connection, "006_ai_ops.sql")
     connection.execute("ANALYZE")
 
 

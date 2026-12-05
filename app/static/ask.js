@@ -89,6 +89,7 @@ function build() {
       if (spec) drawChart(holder, spec); else holder.remove();
     }
     if (response.evidence && response.evidence.length) node.append(evidenceBlock(response.evidence));
+    if (response.proposals && response.proposals.length) node.append(proposalsBlock(response.proposals));
     if (mode in NOTES) node.append(fallbackBlock(question, response.suggestions));
     const chips = followUps(response.follow_ups);
     if (chips) node.append(chips);
@@ -313,4 +314,45 @@ async function loadRecorded(container, open, controls) {
       controls.push(button);
       return button;
     })));
+}
+
+// ---- approval queue ------------------------------------------------------------
+// The analyst can only propose follow-ups. A person approves or rejects them here; approving only records the decision.
+const ACTION_NAMES = {
+  call_property_manager: "Call the property manager",
+  review_delinquent_accounts: "Review delinquent accounts",
+  review_renewal_pricing: "Review renewal pricing",
+  speed_up_make_readies: "Speed up make-readies",
+  review_leasing_activity: "Review leasing activity",
+};
+
+function proposalsBlock(items) {
+  return h("div", { class: "proposals", role: "group", "aria-label": "Proposed follow-ups" },
+    h("p", { class: "small" }, "Proposed follow-ups (waiting for your approval, nothing has been done):"),
+    items.map(proposalItem));
+}
+
+function proposalItem(item) {
+  const status = h("span", { class: `badge mode ${item.status === "pending" ? "warn" : "analysis"}`, text: item.status });
+  const buttons = h("span", { class: "decide" });
+  const decide = async (decision) => {
+    buttons.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+      const updated = await post(`proposals/${item.proposal_id}/decision`, { decision });
+      status.textContent = updated.status;
+      status.className = "badge mode analysis";
+      buttons.remove();
+    } catch (error) {
+      buttons.replaceChildren(h("span", { class: "small", text: error.message || "Could not save the decision." }));
+    }
+  };
+  if (item.status === "pending") {
+    buttons.append(
+      h("button", { type: "button", class: "btn", onclick: () => decide("approve"), text: "Approve" }),
+      h("button", { type: "button", class: "btn", onclick: () => decide("reject"), text: "Reject" }));
+  }
+  return h("div", { class: "proposal" },
+    h("div", {}, h("strong", { text: `${ACTION_NAMES[item.action] || item.action}: ${item.property_name}` }), " ", status),
+    h("p", { class: "small", text: item.reason }),
+    buttons);
 }

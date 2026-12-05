@@ -20,7 +20,7 @@ Portfolio managers lose time every month rebuilding the same view in spreadsheet
 
 ![Community page](docs/screenshots/property-desktop.png)
 
-**Ask.** Ask a question in plain English, or run a ready-made analysis (needs attention, rank communities, what changed, compare regions). Answers come with a chart, the evidence table and metric definitions. The analysis buttons use no AI and always work.
+**Ask.** Ask a question in plain English, or run a ready-made analysis (needs attention, rank communities, what changed, compare regions). Answers come with a chart, the evidence table and metric definitions. The analysis buttons use no AI and always work. When a next step follows from the numbers, the analyst can propose a follow-up (for example "review delinquent accounts at Harbor Point"). Proposals wait in an approval queue: you approve or reject them, and nothing is done on the analyst's say-so.
 
 ![Ask](docs/screenshots/ask-desktop.png)
 
@@ -54,9 +54,12 @@ flowchart LR
     API --> Analyst["AI analyst"]
     Analyst --> Layer
     Analyst --> Guard["Budget guard<br/>daily, monthly and per-session caps"]
+    Analyst --> Queue[("Approval queue<br/>proposals wait for a person")]
+    Analyst --> Runs[("Run tracking<br/>cost, latency, outcomes")]
+    MCP["MCP server<br/>Claude Desktop and other clients"] --> Layer
 ```
 
-The dashboard, the report and the AI analyst all read through the same analytics layer. The analyst never writes SQL; it calls the same validated functions and every number in an answer traces back to an evidence id. A budget guard in Postgres caps live AI use, and when it is reached the rest of the app keeps working. See the [architecture notes](ARCHITECTURE.md) and the [data dictionary](docs/data-dictionary.md).
+The dashboard, the report, the AI analyst and the MCP server all read through the same analytics layer. The analyst never writes SQL; it calls the same validated functions and every number in an answer traces back to an evidence id. A budget guard in Postgres caps live AI use, and when it is reached the rest of the app keeps working. The only thing the analyst can write is a proposal, and a proposal only records a suggestion until a person decides on it. See the [architecture notes](ARCHITECTURE.md) and the [data dictionary](docs/data-dictionary.md).
 
 ## API
 
@@ -72,6 +75,9 @@ The dashboard, the report and the AI analyst all read through the same analytics
 | `GET /api/property/{id}` | One community: KPIs, trends, unit mix, expirations, make-ready queue |
 | `GET /api/expirations` | Leases ending in the next 30, 60 or 90 days |
 | `POST /api/ask` | Ask the AI analyst a question |
+| `GET /api/proposals` | Follow-ups the analyst proposed in your session, newest first |
+| `POST /api/proposals/{id}/decision` | Approve or reject a pending proposal (`{"decision": "approve"}`); it only records the decision |
+| `GET /api/ops` | AI use today and this month: spend against the caps (`spent_usd`, from the budget table, eval runs included), p50/p95 latency, outcomes, most used tools |
 | `GET /health` | Database readiness |
 
 ## Tech stack
@@ -111,9 +117,45 @@ python -m uvicorn app.main:app --host 127.0.0.1
 
 Then open http://127.0.0.1:8000 for the app, or try [the catalog](http://127.0.0.1:8000/api/catalog) or `/api/rank?metric_id=delinquency_pct`. The seed takes a few seconds and can be run again at any time; it rebuilds the analytics tables and views and never touches database roles. Set `PROPINTEL_ADMIN_DSN` to seed a hosted database with a full connection string. The DSNs above are disposable local credentials.
 
+## Use it from Claude Desktop (MCP)
+
+PropIntel also runs as an MCP server, so Claude Desktop or any other MCP client can query the portfolio directly. It exposes the catalog and the same analytics tools the analyst uses (metrics, rank, trend, compare, what changed, watchlist, community profile, lease expirations). It uses the read-only database role, calls no model of its own and never spends the AI budget. It is read-only on purpose: proposals stay in the app, next to the person who approves them.
+
+Install it with the MCP extra and point it at the read-only connection string:
+
+```bash
+python -m pip install -e '.[mcp]'
+PROPINTEL_READER_DSN='postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55432/propintel' python -m app.mcp_server
+```
+
+To add it to Claude Desktop, put this in `claude_desktop_config.json` (use the full path to the Python in your virtual environment), then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "propintel": {
+      "command": "C:/path/to/propintel/.venv/Scripts/python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "env": {
+        "PROPINTEL_READER_DSN": "postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55432/propintel"
+      }
+    }
+  }
+}
+```
+
+Then ask something like "Using PropIntel, which communities need attention this month and why?".
+
+## Evals
+
+`eval/golden.json` holds 25 operator questions (5 of them follow-ups). Their expected numbers are worked out from the analytics layer at run time, never typed in by hand. `eval/guardrails.json` holds cases the analyst should refuse or handle safely: prompt injection, off-topic questions, real companies, months outside the data, requests to take an action, and requests for SQL or secrets.
+
+- In CI, a scripted model runs all 25 golden questions through the whole pipeline (tools, grounding check, evidence) at no cost, and the scoring code for tool choice and guardrails is tested.
+- Against a real model, `python -m eval.run_live` reports accuracy (all key numbers present), grounding rate, tool choice (called every expected tool), guardrail pass rate, model calls and cost. Every call is reserved against the same daily and monthly caps as the app. Each run is saved to `eval/results/` so scores can be compared over time. `--set golden` or `--set guardrails` runs one set; `--list` shows the questions and spends nothing.
+
 ## Tests
 
-Run `python -m pytest -q` with the database running. Tests cover the data generator, realism of the data, the four stories, roll-up exactness, input validation, database permissions and the API. A browser smoke test (portfolio, community, Ask, report download, phone width) runs when Playwright and a Chromium or Chrome browser are installed and is skipped otherwise: `python -m pip install -e '.[ui]'` and `python -m playwright install chromium`. Set `PROPINTEL_CHROME` to use an existing browser. The screenshots above come from `python scripts/capture_screenshots.py http://127.0.0.1:8000`. See the [CI guide](docs/ci.md) and [deployment guide](docs/deployment.md).
+Run `python -m pytest -q` with the database running. Tests cover the data generator, realism of the data, the four stories, roll-up exactness, input validation, database permissions, the API, the approval queue (bad or ungrounded proposals are refused, only the visitor's own session can decide, the writer role can change only the decision), run tracking, the eval scoring and the MCP server. A browser smoke test (portfolio, community, Ask, report download, phone width) runs when Playwright and a Chromium or Chrome browser are installed and is skipped otherwise: `python -m pip install -e '.[ui]'` and `python -m playwright install chromium`. Set `PROPINTEL_CHROME` to use an existing browser. The screenshots above come from `python scripts/capture_screenshots.py http://127.0.0.1:8000`. See the [CI guide](docs/ci.md) and [deployment guide](docs/deployment.md).
 
 ## Limitations
 

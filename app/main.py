@@ -6,12 +6,16 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import psycopg
+
+from app import ops, proposals as queue
 from app.analytics import Analytics, AnalyticsError, Unavailable
 from app.config import Settings
 from app.ask import AskService
+from app.budget import utc_now
 from app.db import database_ready
 from app.recordings import pinned
-from app.schemas import Question
+from app.schemas import Decision, Question
 
 
 ASSETS = Path(__file__).parent
@@ -29,6 +33,14 @@ def _scope(level, ids):
 
 def _clean(values):
     return {k: v for k, v in values.items() if v is not None}
+
+
+def _session(request):
+    """The visitor's session id from the cookie, or None when there isn't a valid one."""
+    try:
+        return UUID(request.cookies.get(SESSION_COOKIE, ""))
+    except ValueError:
+        return None
 
 
 def create_app(settings: Settings | None = None, ask_service: AskService | None = None) -> FastAPI:
@@ -116,10 +128,7 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
     @app.post("/api/ask")
     async def ask(body: Question, request: Request, response: Response):
         """Always answers with a mode: live, unavailable, budget_exhausted or session_limit."""
-        try:
-            session_id = UUID(request.cookies.get(SESSION_COOKIE, ""))
-        except ValueError:
-            session_id = uuid4()
+        session_id = _session(request) or uuid4()
         response.set_cookie(
             SESSION_COOKIE, str(session_id), max_age=7 * 86400, httponly=True, samesite="lax",
             secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
@@ -133,6 +142,40 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
     @app.get("/api/recorded")
     def recorded():
         return pinned(config.writer_dsn)
+
+    @app.get("/api/proposals")
+    def proposals(request: Request):
+        """Follow-ups the analyst proposed in this session, newest first."""
+        session_id = _session(request)
+        if session_id is None or not config.writer_dsn:
+            return {"proposals": []}
+        try:
+            return {"proposals": queue.for_session(config.writer_dsn, session_id)}
+        except psycopg.Error:
+            raise HTTPException(503, "The approval queue is unavailable.") from None
+
+    @app.post("/api/proposals/{proposal_id}/decision")
+    def decide(proposal_id: UUID, body: Decision, request: Request):
+        """Approve or reject a pending proposal from this session. It only records the decision."""
+        session_id = _session(request)
+        if session_id is None or not config.writer_dsn:
+            raise HTTPException(404, "No pending proposal with that id in this session")
+        try:
+            return queue.decide(config.writer_dsn, session_id, proposal_id, body.decision, body.note)
+        except queue.ProposalError as error:
+            raise HTTPException(404, str(error)) from None
+        except psycopg.Error:
+            raise HTTPException(503, "The approval queue is unavailable.") from None
+
+    @app.get("/api/ops")
+    def ops_summary():
+        """AI runs today and this month: cost against the caps, latency, outcomes and the most used tools."""
+        if not config.writer_dsn:
+            raise HTTPException(503, "Run tracking is not configured.")
+        try:
+            return ops.summary(config.writer_dsn, asking.config, utc_now())
+        except psycopg.Error:
+            raise HTTPException(503, "Run tracking is unavailable.") from None
 
     return app
 

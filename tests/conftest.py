@@ -81,6 +81,7 @@ def ai_schema(local_database, demo_data):
     from data.seed import ROOT
     with closing(psycopg.connect(_admin_dsn(local_database))) as connection:
         connection.execute((ROOT / "sql" / "005_ai_budget.sql").read_text(encoding="utf-8"))
+        connection.execute((ROOT / "sql" / "006_ai_ops.sql").read_text(encoding="utf-8"))
         connection.commit()
 
 
@@ -116,4 +117,6 @@ def ai_clean(local_database):
         connection.execute("DELETE FROM app.ai_reservations WHERE day >= '2031-01-01'")
         connection.execute("DELETE FROM app.ai_session_usage WHERE day >= '2031-01-01'")
         connection.execute("DELETE FROM app.ai_turns WHERE created_at >= %s", (started,))
+        connection.execute("DELETE FROM app.ai_proposals WHERE created_at >= %s", (started,))
+        connection.execute("DELETE FROM app.ai_runs WHERE created_at >= %s", (started,))
         connection.commit()

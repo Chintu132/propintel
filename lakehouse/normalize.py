@@ -14,6 +14,8 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import StringType
 import yaml
 
+from lakehouse.parse import SEALED
+
 MAPPINGS = Path(__file__).with_name("mappings")
 
 # Common tables: column -> type. A trailing ! marks a column that must have a value.
@@ -25,7 +27,7 @@ COMMON = {
     "lease": {"unit_key": "ref!", "property_id": "community!", "start_on": "date!", "end_on": "date!",
               "monthly_rent": "money!", "concession_total": "money!", "lease_type": "text!",
               "previous_lease_key": "ref", "signed_on": "date!", "move_in_on": "date", "notice_on": "date",
-              "move_out_on": "date", "renewal_increase_pct": "percent", "term_months": "int!",
+              "move_out_on": "date", "renewal_increase_pct": "percent", "term_months": "positive!",
               "resident_name_token": "text", "resident_email_token": "text", "resident_phone_token": "text"},
     "unit_month": {"unit_key": "ref!", "month_end": "date!", "property_id": "community!", "status": "text!",
                    "market_rent": "money!", "in_place_rent": "money"},
@@ -108,6 +110,11 @@ def match_community(text, names, floor=0.85, lead=0.08):
 _AMOUNT = r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$"
 
 
+def _sealed(raw):
+    """True for a value that was hidden at load time because no mapping mentioned its field yet."""
+    return F.coalesce(raw.startswith(f"tok_{SEALED}_"), F.lit(False))
+
+
 def _lookup(raw, table):
     pairs = [F.lit(x) for item in table.items() for x in (str(item[0]), str(item[1]))]
     return F.create_map(*pairs)[raw]
@@ -131,6 +138,9 @@ def _column(source, mapping, name, kind, rule):
         value = F.to_date(F.try_to_timestamp(raw, F.lit(mapping["dates"])))
     elif kind == "int":
         value = F.expr(f"try_cast(trim(payload['{rule['from']}']) AS INT)")
+    elif kind == "positive":  # a number that is divided by later
+        number = F.expr(f"try_cast(trim(payload['{rule['from']}']) AS INT)")
+        value = F.when(number > 0, number)
     elif kind == "percent":
         value = F.when(raw.rlike(_AMOUNT), F.expr(f"try_cast(trim(payload['{rule['from']}']) AS DECIMAL(5,2))"))
     elif kind == "money" and mapping["money"] == "cents":
@@ -149,7 +159,9 @@ def _column(source, mapping, name, kind, rule):
     else:
         raise ValueError(f"unknown type {kind}")
     label = problem if kind.startswith("community") else f"{problem}:{name}"
-    reason = F.when(raw.isNotNull() & value.isNull(), F.lit(label))
+    # A mapping added later can't read a sealed value. The record is held back, so a token never passes as data.
+    value = F.when(~_sealed(raw), value)
+    reason = F.when(_sealed(raw), F.lit(f"sealed_value:{name}")).when(raw.isNotNull() & value.isNull(), F.lit(label))
     if must:
         reason = reason.when(raw.isNull(), F.lit(f"missing_value:{name}"))
     return value, reason
@@ -169,12 +181,13 @@ def normalize(bronze, mapping, raw_entity):
              else (F.lit(None), F.lit(None)) for c, kind in COMMON[spec["to"]].items()}
     raw_key = F.concat_ws("|", *[F.trim(F.col("payload")[k]) for k in spec["key"]])
     no_key = F.greatest(*[F.trim(F.col("payload")[k]).isNull() for k in spec["key"]], F.lit(False))
+    sealed_key = F.greatest(*[_sealed(F.trim(F.col("payload")[k])) for k in spec["key"]], F.lit(False))
     order, when = mapping["sequence"], mapping["effective"]
     at = F.try_to_timestamp(F.col("payload")[when["from"]], F.lit(when["format"]))
     seq = F.unix_seconds(at) if order.get("type") == "time" else F.expr(f"try_cast(payload['{order['from']}'] AS BIGINT)")
     checks = F.when(F.col("op") == "delete", F.array().cast("array<string>")).otherwise(
         F.filter(F.array(*[reason.cast("string") for _, reason in pairs.values()]), lambda x: x.isNotNull()))
-    always = F.filter(F.array(F.when(no_key, F.lit("missing_key")), F.when(F.col("op") == "unknown", F.lit("unknown_operation")),
+    always = F.filter(F.array(F.when(no_key, F.lit("missing_key")), F.when(sealed_key, F.lit("sealed_key")), F.when(F.col("op") == "unknown", F.lit("unknown_operation")),
                               F.when(seq.isNull() | at.isNull(), F.lit("missing_sequence"))), lambda x: x.isNotNull())
     # For a snapshot feed: which export this record belongs to. A key missing from the next one was removed.
     snapshot = F.lit(None).cast("string")
@@ -190,4 +203,4 @@ def normalize(bronze, mapping, raw_entity):
 
 
 TYPES = {"text": "string", "ref": "string", "community": "string", "community_name": "string", "date": "date",
-          "int": "int", "percent": "decimal(5,2)", "money": "decimal(18,2)", "flag": "boolean"}
+          "int": "int", "positive": "int", "percent": "decimal(5,2)", "money": "decimal(18,2)", "flag": "boolean"}

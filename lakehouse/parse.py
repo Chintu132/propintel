@@ -11,6 +11,7 @@ import json
 from lakehouse.privacy import Masker
 
 UNREADABLE = "_unreadable"
+SEALED = "unmapped"  # the kind of token that hides a value no mapping mentions
 OPERATIONS = {"insert": "upsert", "update": "upsert", "upsert": "upsert", "delete": "delete"}
 csv.field_size_limit(10_000_000)
 
@@ -98,7 +99,7 @@ def parse_file(name, content, mapping, keys):
             elif entity == UNREADABLE:
                 safe[key] = value
             elif key not in expected:  # nobody has said what this is, so it is sealed like a contact
-                safe[key] = masker.token("unmapped", value)
+                safe[key] = masker.token(SEALED, value)
             else:
                 safe[key] = masker.text(value)
         new = []

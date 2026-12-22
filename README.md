@@ -26,7 +26,7 @@ Regional managers rebuild the same spreadsheet every month: occupancy, late rent
 
 **4. Answers questions with evidence.** The AI analyst can't write SQL. It calls the same functions as the dashboard, and code checks every number in its answer. If a number fails the check twice, you get the data tables instead. Ready-made analyses work without AI.
 
-![Ask](docs/screenshots/ask-desktop.png)
+![A ready-made analysis, with live AI switched off](docs/screenshots/ask-desktop.png)
 
 There is also a [monthly report](docs/screenshots/report-desktop.png) to print or download, and an AI Health page with speed, cost and failed checks. Everything works at phone width.
 

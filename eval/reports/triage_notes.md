@@ -1,7 +1,14 @@
 ## How to read this
 
-- **False alarms are the price of the safety result.** One in three ordinary test tickets is marked urgent. The test set is harder than a normal inbox: 35 of its 144 ordinary tickets were written to look like emergencies.
-- **The first scored run was worse.** It marked 44 of 56 emergencies as urgent, with macro F1 0.694 and 23 false alarms. Nobody read the misses. Instead, about 630 more training tickets were written by authors who had not seen the test set, the rules were widened on those, and the model was trained again: 56 of 56, macro F1 0.794, 47 false alarms. A check then found a few phrases that the training data shared with the test set by coincidence. They were removed from the training data, tickets below 50% confidence were sent to review, and the table shows that third run.
-- **The trained model alone scores a little higher on macro F1 than rules plus model.** The rules stay because their result doesn't depend on training data.
+- **False alarms are the price of the safety result.** About one in three ordinary test tickets is marked urgent, and most of those were not written to be tricky.
+- **This is not an untouched test set.** It was scored four times:
+  1. 44 of 56 emergencies marked urgent, macro F1 0.694, 23 false alarms.
+  2. About 630 hand-written training tickets were added, by authors who had not seen the test set, and the safety rules were widened on them: 56 of 56, macro F1 0.794, 47 false alarms.
+  3. Phrases that the training data shared with the test set by coincidence were removed, and tickets below 50% confidence went to review: 56 of 56, macro F1 0.785, 48 false alarms.
+  4. A code review found sentences where an unrelated phrase could hide a hazard. That was fixed. The totals stayed the same, as in the table above.
+
+  The rules were never changed by reading the test tickets that were missed.
+- **The trained model alone scores a little higher on macro F1 than rules plus model.** The rules stay because a person can read and check them, and a new model can't change them.
 - **All tickets and labels were written by AI models**, the test set by one and checked blind by another, which agreed on all 200. Real residents will write differently, so expect lower numbers on real tickets.
-- The training tickets include the definitions in `app/taxonomy.json`, which the test author also used. The two sets share no run of six words.
+- The training data includes the definitions in `app/taxonomy.json`, which the test author also used.
+- English only. An emergency written in another language goes to the review queue at best.

@@ -67,6 +67,8 @@ def score(rows, answers, times=()):
            "false_alarms": sum(a[1] and not r["emergency"] for r, a in zip(rows, answers)),
            "review": sum(a[2] for a in answers), "sorted": len(sorted_ones),
            "sorted_correct": sum(r["category"] == a[0] for r, a in sorted_ones)}
+    hard = [a[1] for r, a in zip(rows, answers) if "lookalike" in r["traits"] and not r["emergency"]]
+    out["lookalikes"], out["lookalike_alarms"] = len(hard), sum(hard)
     if times:
         ordered = sorted(times)
         out["latency_ms"] = {"p50": statistics.median(ordered), "p95": ordered[int(0.95 * len(ordered))]}
@@ -88,14 +90,18 @@ async def run_live(rows):
     from app.config import Settings
     from app.model_client import open_model
     config = AIConfig.from_env()
-    spent = {"calls": 0, "usd": 0.0}
+    spent = {"calls": 0, "failed": 0, "usd": 0.0}
     answers, times = [], []
 
     async with open_model() as model:
         class Counted:
             async def complete(self, *args, **kwargs):
                 spent["calls"] += 1
-                turn = await model.complete(*args, **kwargs)
+                try:
+                    turn = await model.complete(*args, **kwargs)
+                except Exception:
+                    spent["failed"] += 1
+                    raise
                 spent["usd"] += float(turn.estimated_cost_usd or 0)
                 return turn
 
@@ -104,14 +110,16 @@ async def run_live(rows):
             started = time.perf_counter()
             answers.append(as_tuple(await triage.classify_with_llm(row["text"], Counted(), budget)))
             times.append(1000 * (time.perf_counter() - started))
-    return {**score(rows, answers, times), "llm_calls": spent["calls"], "cost_per_1000": 1000 * spent["usd"] / len(rows)}
+    unsure = sum(triage.classify(row["text"]).queue == "review" for row in rows)
+    return {**score(rows, answers, times), "unsure": unsure, "llm_calls": spent["calls"], "llm_failed": spent["failed"],
+            "cost_per_1000": 1000 * spent["usd"] / len(rows)}
 
 
 def report(results, rows):
     names = {"rules": "Rules only", "model": "Trained model only", "app": "Rules + trained model (what the app runs)",
              "llm": "Rules + trained model + LLM"}
     lines = ["# Ticket triage results", "",
-             f"Scored on {len(rows)} frozen test tickets that share no wording with the training data. All tickets are synthetic. "
+             f"Scored on {len(rows)} frozen test tickets. No run of six words appears in both the test and the training data; shorter everyday phrases do. All tickets are synthetic. "
              "Written by `python -m eval.triage_eval`.", "",
              "| Setup | Macro F1 | Emergencies marked urgent | False alarms | Sent to review | Sorted tickets in the right category | Cost per 1,000 | p50 / p95 |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -125,9 +133,19 @@ def report(results, rows):
         lines.append(f"| {name} | {r['macro_f1']:.3f} | {r['emergencies_urgent']} of {r['emergencies']} | {r['false_alarms']} of {calm} | "
                      f"{r['review'] / len(rows):.0%} | {r['sorted_correct']} of {r['sorted']} | {cost} | "
                      f"{r['latency_ms']['p50']:.1f} / {r['latency_ms']['p95']:.1f} ms |")
-    if "llm" not in results:
+    if "llm" in results:
+        r = results["llm"]
+        lines += ["", f"LLM calls: {r['llm_calls']} for {r['unsure']} unsure tickets, {r['llm_failed']} failed."]
+        if r["llm_calls"] < r["unsure"] or r["llm_failed"]:
+            lines += ["", "**The LLM row is incomplete.** Tickets without an LLM answer kept the trained model's result, and failed calls "
+                      "may cost more than shown."]
+    else:
         lines += ["", f"The LLM row was not run. It costs money, so run it yourself with a key set: `{LIVE_COMMAND}`"]
     lines += ["", "Macro F1 averages the ten categories equally and also counts tickets that went to a person. Latency is for one laptop run.", ""]
+    app = results["app"]
+    plain = calm - app["lookalikes"]
+    lines += [f"False alarms in the app: {app['lookalike_alarms']} of {app['lookalikes']} tickets written to look like emergencies, and "
+              f"{app['false_alarms'] - app['lookalike_alarms']} of the other {plain}.", ""]
     notes = REPORTS / "triage_notes.md"
     if notes.exists():
         lines += [notes.read_text(encoding="utf-8").strip(), ""]

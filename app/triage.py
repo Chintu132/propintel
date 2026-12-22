@@ -24,17 +24,18 @@ MAX_TEXT = 2000
 
 # ---------------------------------------------------------------- 1. redact
 
-_CONTACT = [
-    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[email]"),
-    (re.compile(r"(?<!\w)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4,5}(?!\w)"), "[phone]"),
-]
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_NUMBER = re.compile(r"(?<![\w$.,])\+?\(?\d[\d\s()./\u2010-\u2015-]{5,22}\d")
+
+
+def _phone(match):
+    """Seven or more digits with separators are treated as a phone number. That also hides some dates."""
+    return "[phone]" if sum(c.isdigit() for c in match.group()) >= 7 else match.group()
 
 
 def redact(text):
     """Take out emails and phone numbers. Names in free text are not detected."""
-    for pattern, label in _CONTACT:
-        text = pattern.sub(label, text)
-    return text[:MAX_TEXT]
+    return _NUMBER.sub(_phone, _EMAIL.sub("[email]", text))[:MAX_TEXT]
 
 
 # ---------------------------------------------------------------- 2. safety rules
@@ -43,7 +44,7 @@ def redact(text):
 _ABSENT = re.compile(
     r"\b(?:no|not|never|without|nothing(?:'s| is| was)?|isn'?t|wasn'?t|don'?t (?:smell|see)|doesn'?t (?:smell|look) like)\s+"
     r"(?:any\s+|a\s+|on\s+|actually\s+|really\s+)?"
-    r"(?:(?:gas|smoke|smoking|fire|flames?|sparks?|sparking|flood(?:ing|ed)?|burn(?:ing|in|t)?|smell|leak)(?:\s*(?:,|or|and|nor)\s*)?)+")
+    r"(?:(?:gas|smoke|smoking|fire|flames?|sparks?|sparking|flood(?:ing|ed)?|burn(?:ing|in|t)?|smell|leak)(?!\w*\s*(?:detector|alarm|monitor))(?:\s*(?:,|or|and|nor)\s*)?)+")
 
 _DANGER = {
     "gas": [
@@ -57,6 +58,7 @@ _DANGER = {
         r"\bhiss\w*\b.{0,60}\b(?:stove|range|oven|gas|pipe|line|meter|furnace)|\b(?:stove|range|oven|gas|meter)\b.{0,60}\bhiss",
         r"\b(?:stuff|thing|chemical|smell)\b.{0,20}\b(?:they|that'?s) (?:add|put)\w*\b.{0,30}\b(?:gas|tell|warn|know)"],
     "fire": [
+        r"\b(?:is|was|there'?s|have|has|got|see|smell\w*|lots? of|some) (?:\w+ )?smoke (?:in|inside|under|behind|near|by|at|from|all)\b|\b(?:kitchen|hall\w*|room|apartment|unit|lobby|stairs?|stairwell|building) (?:has|have|with) (?:\w+ )?smoke\b",
         r"\b(?:black|grey|gray|white|dark|tall) (?:\w+ )?(?:clouds?|column|haze|stuff|plume)\b|\b(?:embers?|ash(?:es)?)\b.{0,25}\b(?:dropping|falling|landing|floating|on my)|\bcampfire\b",
         r"\b(?:orange|red)\b.{0,12}\b(?:glow\w*|light|ribbons?)\b|\bglowing\b(?! review)|\bblazing\b|\b(?:it|pan|oil|grease|curtain\w*|bin|bed\w*) caught\b(?! (?:on|in|a|my))|\b(?:lit up|puffing|smok(?:ing|in))\b",
         r"\b(?:foggy|hazy)\b.{0,40}\b(?:tast\w*|smell\w*|ceiling|room|hall\w*)|\b(?:room|hall\w*|ceiling|kitchen)\b.{0,25}\b(?:foggy|hazy)|\bset\b.{0,30}\b(?:going|alight)\b|\b(?:cabinet|wall|roof|curtain)s?\b.{0,20}\bgoing up\b",
@@ -121,10 +123,8 @@ _AT_RISK = (r"\b(?:bab(?:y|ys|ies)|infant|newborn|toddler|child|children|kids?|s
             r"simmering|(?:pot|pan|iron|stove|oven|cooker|burner|bath)\b.{0,30}\b(?:on|running|hob|stove|inside)|cook(?:ing)? (?:rice|dinner|food)|cramps|deaf|disab\w*|tablets?|feeding|carer|mother|mom|father|dad|grandpa|grandma|"
             r"(?:two|three|four|five|six|seven|eight|nine|ten)[ -]years?[ -]old|eighty|ninety|had a fall)\b")
 _NOBODY = re.compile(r"\b(?:no|without|not any) (?:kids?|children|pets?|child|baby|meds|medic\w*)(?:(?:,? or |, | and )(?:kids?|children|pets?|meds|medic\w*))*")
-# The problem is over, or was never real. Kept short on purpose: when in doubt the ticket stays urgent.
-_OVER = re.compile(
-    r"\b(?:came back on|has been (?:fixed|repaired|cleared)|(?:all|was|were|been|got) (?:repaired|fixed|resolved)|cleared it|no smell since|"
-    r"all aired out|hypothetical\w*|if i ever|last (?:month|spring|summer|winter|year)(?:'s)?\b.{0,30}\b(?:gas|fire|flood|leak)|(?:previous|last) tenant\S*|fire (?:pits?|damage|drills?|extinguishers?|escape|sale|sticks?)|gas bills?)\b")
+# Everyday phrases that only sound like a hazard. The phrase is removed, never the sentence around it.
+_HARMLESS = re.compile(r"\b(?:fire (?:pits?|damage|drills?|extinguishers?|escapes?|sale|sticks?|station|department)|gas bills?)\b")
 
 _COMPILED = {kind: [re.compile(p) for p in patterns] for kind, patterns in _DANGER.items()}
 _OUT, _AT_RISK = re.compile(_OUT), re.compile(_AT_RISK)
@@ -139,11 +139,10 @@ _HEATING = re.compile(r"\b(?:heat|heater|heating|furnace|boiler)\b")
 
 
 def hazards(text):
-    """Emergency kinds found by the fixed rules, most serious first. Sentences are checked one by one and in pairs."""
+    """Emergency kinds found by the fixed rules, most serious first. Sentences are checked one by one."""
     text = re.sub(r"\s+", " ", text.lower().replace("’", "'"))
-    text = _ABSENT.sub(" ", text)
-    parts = [p for p in re.split(r"(?<=[.!?])\s+|\n", text) if p.strip()]
-    windows = [p for p in parts if not _OVER.search(p)]
+    text = _HARMLESS.sub(" ", _ABSENT.sub(" ", text))
+    windows = [p for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
     found = [kind for kind, patterns in _COMPILED.items() if any(
         p.search(w) for w in windows for p in patterns if not (kind == "no_heat" and _FRIDGE.search(w) and not _HEATING.search(w)))]
     # People often say "still sick" and "furnace" in different sentences, so carbon monoxide looks at the whole text.

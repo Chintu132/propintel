@@ -4,7 +4,7 @@ import { state } from "./data.js";
 import { card, plainTable, propertyLink } from "./components.js";
 import { monthPicker } from "./portfolio.js";
 
-const DECIDED = { rule: "Safety rule", model: "Trained model", llm: "LLM" };
+const NAMES = { co_alarm: "Carbon monoxide", lockout_vulnerable: "Lockout, someone at risk", hvac_noise_or_smell: "Noise or smell" };
 const QUEUES = { urgent: "Urgent, a person now", review: "Review, a person decides", sorted: "Sorted automatically" };
 
 export function render(root) {
@@ -21,7 +21,7 @@ export function render(root) {
     totals,
     tryCard(names),
     card("Urgent queue", urgent, { id: "urgent-card", sub: "Possible emergencies. A model can add a ticket here but can never take one out." }),
-    card("Review queue", review, { id: "review-card", sub: "The message was vague, or the model was not sure enough of the category." }),
+    card("Review queue", review, { id: "review-card", sub: "The message was vague, or the model was not sure enough. The demo inbox uses the wording the model was trained on, so this queue is shorter than a real one would be." }),
     h("div", { class: "grid two" },
       card("By category", categories, { id: "category-card" }),
       card("By community", places, { id: "community-card" })));
@@ -47,7 +47,8 @@ export function render(root) {
   }
 }
 
-const readable = (id) => { const text = id.replaceAll("_", " "); return text[0].toUpperCase() + text.slice(1); };
+const why = (d) => (d.decided_by === "model" ? `Trained model: ${d.reason}` : d.reason);
+const readable = (id) => { if (NAMES[id]) return NAMES[id]; const text = id.replaceAll("_", " "); return text[0].toUpperCase() + text.slice(1); };
 
 function fill(targets, promise, draw) {
   promise.then((data) => draw(data).forEach((node, i) => targets[i].replaceChildren(node)))
@@ -62,7 +63,7 @@ function queueList(data, label) {
         h("div", { class: "flag-head" }, propertyLink(t.property_id, t.property), h("span", { class: "muted small", text: `${dateLabel(t.opened_on)} · ${t.ticket_id}` }),
           h("span", { class: "pill low", text: `${label[t.category]}: ${label[t.topic]}` })),
         h("p", { class: "ticket-text", text: t.text }),
-        h("p", { class: "muted small", text: `${DECIDED[t.decided_by]}. ${t.reason}` })))),
+        h("p", { class: "muted small", text: why(t) })))),
     data.total > data.rows.length ? h("p", { class: "muted small", text: `Showing the newest ${data.rows.length} of ${data.total}.` }) : null);
 }
 
@@ -79,7 +80,7 @@ function tryCard(names) {
       result.replaceChildren(h("div", { class: `flag-card ${d.urgent ? "high" : "medium"}` },
         h("div", { class: "flag-head" }, h("strong", { text: `${label[d.category]}: ${label[d.topic]}` }),
           h("span", { class: `pill ${d.urgent ? "high" : d.queue === "review" ? "medium" : "low"}`, text: QUEUES[d.queue] })),
-        h("p", { class: "muted small", text: `${DECIDED[d.decided_by]}. ${d.reason}` })));
+        h("p", { class: "muted small", text: why(d) })));
     } catch (error) { result.replaceChildren(errorBox(error)); }
     button.disabled = false;
   } }, field("Ticket text", input), button);

@@ -38,4 +38,4 @@ Currency is US dollars. Nothing is known after 2026-06-30: later notices and ren
 | `queue` | `urgent` (a person now), `review` (a person decides) or `sorted` |
 | `decided_by`, `confidence`, `reason` | A safety rule, the trained model or the LLM, how sure it was, and why |
 
-The demo inbox is sorted by the rules and the trained model only. Results on a frozen test set are in [the triage report](../eval/reports/triage.md).
+The demo inbox is sorted by the rules and the trained model only. Results on 200 test tickets, false alarms included, are in [the triage report](../eval/reports/triage.md).

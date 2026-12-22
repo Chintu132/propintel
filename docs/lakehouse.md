@@ -37,9 +37,9 @@ Faults are planted with a fixed seed: duplicate files, a replayed batch, late ev
 
 **Silver** has one common table per subject (property, unit, lease, unit month, ledger month, make-ready, work order, lead, visit).
 
-- Every version of a record goes to a version log. The current table is updated with a Delta `MERGE` that accepts a row only if its sequence number is higher, so a late event can't overwrite a newer one, and a deleted record can't come back.
-- If two versions share a key and sequence number but say different things, one is used and the other goes to quarantine as `conflicting_version`.
-- When a mapping changes, the rows it covers are read again from Bronze, so a corrected code releases rows that were held back.
+- Every version of a record goes to a version log. The current table is updated with a Delta `MERGE` that works from the whole log and keeps the version with the highest sequence number, so a late event can't overwrite a newer one, and a deleted record can't come back.
+- If two versions share a key and sequence number but say different things, one is used and the other goes to quarantine as `conflicting_version`. A delete wins over an update.
+- When a mapping changes, the rows it covers are read again from Bronze, so a corrected code releases rows that were held back. If the change makes an accepted row invalid, its values leave Silver and Gold too.
 - For snapshot feeds, a key that is missing from the next snapshot is treated as deleted. A row whose values can't be used still counts as present, as long as its key can be read. An export with a header and no rows can't be told from a missing one, so it removes nothing.
 - `silver/lease_history` is a type 2 dimension: one row per real change, with valid-from and valid-to. It is rebuilt from the version log, so a late event lands in the right place.
 - `silver/quarantine` holds rows that can't be used, with reason codes such as `bad_value:monthly_rent`, `unknown_code:status` or `orphan_key:unit`. Status `corrected` means a good version arrived later. Orphans are checked after each load, so a row that arrives before its parent is released once the parent turns up.

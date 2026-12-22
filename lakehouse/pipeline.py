@@ -60,13 +60,17 @@ class Lakehouse:
         writer = frame.write.format("delta").mode(mode)
         (writer.option("overwriteSchema", "true") if mode == "overwrite" else writer).save(self.path(table))
 
-    def merge(self, frame, table, match, update=None):
-        """Insert new rows and, when `update` is given, replace a stored row only if the condition holds."""
+    def merge(self, frame, table, match, update=None, complete=False):
+        """Insert new rows and, when `update` is given, replace a stored row only if the condition holds.
+
+        `complete` means the frame holds every row the table should have, so stored rows missing from it are removed."""
         if not self.exists(table):
             self.save(frame.limit(0), table)
         step = DeltaTable.forPath(self.spark, self.path(table)).alias("t").merge(frame.alias("s"), match)
         if update:
             step = step.whenMatchedUpdateAll(condition=update)
+        if complete:
+            step = step.whenNotMatchedBySourceDelete()
         step.whenNotMatchedInsertAll().execute()
 
     # ---- bronze
@@ -160,8 +164,9 @@ class Lakehouse:
             return None
         log = self.read(f"silver/log/{entity}")
         changes = silver.current(silver.good(log).unionByName(silver.snapshot_deletes(log)), entity)
-        # The source rows come from the whole log. Equal sequence numbers matter when a snapshot arrives in parts.
-        self.merge(changes, f"silver/{entity}", "t.key = s.key", update="s.seq >= t.seq AND s.row_hash <> t.row_hash")
+        # The source rows come from the whole log, so they already hold the newest version of every key. A mapping
+        # change can also take a version away, and then the stored row must go back to the older one or be removed.
+        self.merge(changes, f"silver/{entity}", "t.key = s.key", update="s.row_hash <> t.row_hash", complete=True)
         return entity
 
     def silver(self):

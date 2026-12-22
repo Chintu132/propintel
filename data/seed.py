@@ -120,13 +120,42 @@ def create_database(base_dsn, name):
         conn.execute("GRANT USAGE ON SCHEMA analytics TO propintel_reader")
 
 
+def keep_ai_records(base_dsn, old, new):
+    """Copy AI spending, today's question counts and pinned answers, so a release can't reset the spending caps."""
+    base = psycopg.conninfo.conninfo_to_dict(base_dsn)
+    connect = lambda name: psycopg.connect(psycopg.conninfo.make_conninfo(**{**base, "dbname": name}), connect_timeout=15)
+    with connect(old) as source, connect(new) as target:
+        # Money still reserved in the old database counts as spent here, to be safe.
+        budget = source.execute("SELECT period_kind, period_start, spent_micro + reserved_micro FROM app.ai_budget").fetchall()
+        usage = source.execute("SELECT session_id, day, questions FROM app.ai_session_usage "
+                               "WHERE day >= (now() AT TIME ZONE 'utc')::date").fetchall()
+        names = ("trace_id, session_id, created_at, question, status, answer_markdown, evidence::text, chart::text, "
+                 "follow_ups::text, steps::text, usage::text, pinned_at")
+        pinned = source.execute(f"SELECT {names} FROM app.ai_turns WHERE pinned_at IS NOT NULL").fetchall()
+        with target.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO app.ai_budget (period_kind, period_start, spent_micro) VALUES (%s, %s, %s) "
+                "ON CONFLICT (period_kind, period_start) DO UPDATE "
+                "SET spent_micro = greatest(ai_budget.spent_micro, excluded.spent_micro)", budget)
+            cur.executemany(
+                "INSERT INTO app.ai_session_usage VALUES (%s, %s, %s) ON CONFLICT (session_id, day) DO UPDATE "
+                "SET questions = greatest(ai_session_usage.questions, excluded.questions)", usage)
+            cur.executemany(f"INSERT INTO app.ai_turns ({names.replace('::text', '')}) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING", pinned)
+    print(f"Kept {len(budget)} AI budget rows and {len(pinned)} pinned answers from {old}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reset-demo", action="store_true", required=True)
     parser.add_argument("--create-database", action="store_true",
                         help="Create the database named by PROPINTEL_DB_NAME next to the one in "
                              "PROPINTEL_ADMIN_DSN (if missing), then load the data into it.")
+    parser.add_argument("--keep-ai-records-from", metavar="DATABASE",
+                        help="With --create-database: also copy AI spending and pinned answers from this database.")
     args = parser.parse_args()
+    if args.keep_ai_records_from and not args.create_database:
+        sys.exit("--keep-ai-records-from needs --create-database.")
     if args.create_database:
         name = os.getenv("PROPINTEL_DB_NAME", "").strip()
         base_dsn = os.getenv("PROPINTEL_ADMIN_DSN", "")
@@ -135,6 +164,8 @@ def main():
         create_database(base_dsn, name)
     with admin_connection() as connection:
         seed(connection)
+    if args.keep_ai_records_from:
+        keep_ai_records(base_dsn, args.keep_ai_records_from, name)
     print(f"Loaded synthetic dataset {IDENTITY}")
 
 

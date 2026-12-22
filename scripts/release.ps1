@@ -25,11 +25,12 @@ Assert-Ok "Reading the current service"
 $live = ($service_now.status.traffic | Where-Object percent -eq 100).revisionName
 if (-not $live) { throw "Expected one revision with all the traffic. Nothing was changed." }
 $used = ($service_now.spec.template.spec.containers[0].env | Where-Object name -eq "PROPINTEL_DB_NAME").value
+if (-not $used) { throw "The running release has no PROPINTEL_DB_NAME, so its AI spending can't be carried over." }
 if ($used -eq $Database) { throw "The running release already uses $Database. Choose a new name." }
 
-# 1. Load the data into a new database. The running release keeps its own.
+# 1. Load the data into a new database and carry over AI spending, so the caps still hold. The running release keeps its own.
 $env:PROPINTEL_DB_NAME = $Database
-try { python -m data.seed --reset-demo --create-database } finally { Remove-Item Env:PROPINTEL_DB_NAME }
+try { python -m data.seed --reset-demo --create-database --keep-ai-records-from $used } finally { Remove-Item Env:PROPINTEL_DB_NAME }
 Assert-Ok "Loading the data"
 
 # 2. Deploy without traffic and check it on its own address.

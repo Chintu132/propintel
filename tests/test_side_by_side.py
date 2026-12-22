@@ -5,7 +5,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from app.config import Settings, dsn_from_env
-from data.seed import create_database
+from data.seed import create_database, keep_ai_records, seed
 
 
 def test_db_name_override_only_changes_the_database(monkeypatch):
@@ -50,3 +50,33 @@ def test_new_database_gets_logins_and_leaves_the_old_one_alone(local_database):
     finally:
         with psycopg.connect(admin, autocommit=True) as conn:
             conn.execute("DROP DATABASE IF EXISTS propintel_side_test")
+
+
+def test_a_release_keeps_ai_spending_and_pinned_answers(local_database, tables, ai_clean):
+    admin = psycopg.conninfo.make_conninfo(**local_database, user="propintel_admin", password="propintel-local-admin")
+    new, trace = "propintel_side_budget", "00000000-0000-4000-8000-0000000000aa"
+    with psycopg.connect(admin, autocommit=True) as conn:
+        conn.execute(f"DROP DATABASE IF EXISTS {new}")
+        conn.execute("INSERT INTO app.ai_budget VALUES ('month', '2031-03-01', 900, 100)")
+        conn.execute("INSERT INTO app.ai_turns (trace_id, session_id, question, status, evidence, pinned_at) "
+                     "VALUES (%s, %s, 'q', 'answered', '[{\"a\": 1}]', now())", (trace, trace))
+    try:
+        create_database(admin, new)
+        target = psycopg.conninfo.make_conninfo(**{**local_database, "dbname": new}, user="propintel_admin",
+                                                password="propintel-local-admin")
+        with psycopg.connect(target) as conn:
+            seed(conn, tables)
+        keep_ai_records(admin, "propintel", new)
+        with psycopg.connect(target) as conn:
+            conn.execute("UPDATE app.ai_budget SET spent_micro = 5000 WHERE period_start = '2031-03-01'")
+        keep_ai_records(admin, "propintel", new)  # running it again never lowers a count
+        with psycopg.connect(target) as conn:
+            assert conn.execute("SELECT spent_micro, reserved_micro FROM app.ai_budget WHERE period_start = '2031-03-01'"
+                                ).fetchall() == [(5000, 0)]
+            assert conn.execute("SELECT evidence FROM app.ai_turns WHERE trace_id = %s", (trace,)).fetchone() == ([{"a": 1}],)
+        with psycopg.connect(admin) as conn:
+            assert conn.execute("SELECT spent_micro, reserved_micro FROM app.ai_budget WHERE period_start = '2031-03-01'"
+                                ).fetchone() == (900, 100)
+    finally:
+        with psycopg.connect(admin, autocommit=True) as conn:
+            conn.execute(f"DROP DATABASE IF EXISTS {new}")

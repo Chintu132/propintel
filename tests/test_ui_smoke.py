@@ -218,3 +218,19 @@ def test_triage_page_and_try_box(page, base_url):
     assert page.problems == []
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_community_page_and_report_show_actions(page, base_url):
+    page.goto(f"{base_url}/#/property/cedar-commons")
+    page.wait_for_selector("#prop-actions .action-list li")
+    assert "Clear the make-ready backlog" in page.inner_text("#prop-actions .action-list li:first-child")
+    page.wait_for_selector("#prop-peers table")
+    assert page.locator("#prop-peers tbody tr").count() == 6
+    page.goto(f"{base_url}/#/property/aspen-ridge")
+    page.wait_for_selector("#prop-actions .ok-banner")
+    page.goto(f"{base_url}/#/report")
+    page.wait_for_selector("#report-actions table")
+    with page.expect_download() as download:
+        page.click("#download-md")
+    assert "## Recommended actions" in open(download.value.path(), encoding="utf-8").read()
+    assert page.problems == []

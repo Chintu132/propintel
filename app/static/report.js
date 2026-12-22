@@ -3,6 +3,7 @@ import { h, api, fmt, fmtChange, changeNode, monthLabel, loading, errorBox, empt
 import { state, metric, previousMonth, monthsBack, portfolioByMonth, groupFlags } from "./data.js";
 import { plainTable, severityPill, propertyLink } from "./components.js";
 import { monthPicker } from "./portfolio.js";
+import { topActionsTable } from "./actions.js";
 
 const KPI_IDS = ["occupancy_pct", "leased_pct", "vacant_not_ready_units", "delinquency_pct", "collections_pct", "renewal_conversion_pct",
   "avg_renewal_increase_pct", "avg_turn_days", "avg_new_effective_rent", "concession_rate_pct", "move_ins", "move_outs"];
@@ -28,10 +29,11 @@ export function render(root) {
 async function build(month) {
   const prior = previousMonth(month);
   const first = prior || month;
-  const [kpiData, watch, props] = await Promise.all([
+  const [kpiData, watch, props, plan] = await Promise.all([
     portfolioByMonth(KPI_IDS, first, month),
     api("watchlist", { month }),
     api("metrics", { metric_ids: TABLE_IDS, month, group_by: "property" }),
+    api("actions", { month }),
   ]);
   const kpis = KPI_IDS.map((id) => {
     const def = metric(id);
@@ -69,7 +71,7 @@ async function build(month) {
     sentence("avg_turn_days", "Average turn time"),
     groups.length ? `${watch.rows.length} flags across ${groups.length} communities need attention, ${high} of them high priority.` : "No communities are flagged this month.",
   ];
-  return { month, prior, from, kpis, summary, groups, flagCount: watch.rows.length, high, top, bottom, changes, tableIds: TABLE_IDS };
+  return { month, prior, from, kpis, summary, groups, flagCount: watch.rows.length, high, top, bottom, changes, tableIds: TABLE_IDS, actions: plan.rows, actionNote: plan.note };
 }
 
 // ---- HTML --------------------------------------------------------------------
@@ -96,6 +98,7 @@ function draw(model) {
       model.groups.length ? h("ul", { class: "flag-list report-flags" }, model.groups.map((g) => h("li", { class: `flag-card ${g.top}` },
         h("div", { class: "flag-head" }, propertyLink(g.id, g.name), h("span", { class: "muted", text: g.region }), severityPill(g.top)),
         h("ul", { class: "reasons" }, g.flags.map((f) => h("li", { text: f.message })))))) : empty("No communities are flagged this month.")),
+    h("section", { id: "report-actions" }, h("h3", { text: "Recommended actions" }), h("p", { class: "muted small", text: model.actionNote }), topActionsTable(model.actions)),
     h("section", {}, h("h3", { text: "Strongest five communities by occupancy" }), h("p", { class: "muted small", text: "Excluding communities that need attention." }), rankTable(model.top, "Strongest five communities")),
     h("section", {}, h("h3", { text: "Weakest five communities by occupancy" }), rankTable(model.bottom, "Weakest five communities")),
     h("section", {}, h("h3", { text: "Notable changes at flagged communities" }),
@@ -121,6 +124,9 @@ export function toMarkdown(m) {
   for (const g of m.groups) {
     lines.push(`### ${g.name} (${g.region}, ${g.top} priority)`, "", ...g.flags.map((f) => `- ${f.message}`), "");
   }
+  lines.push("## Recommended actions", "", m.actionNote, "");
+  lines.push(m.actions.length ? mdTable(["Community", "Top action", "Gap to peer median", "How it is worked out"],
+    m.actions.map((a) => [a.property, a.title, fmt(a.gap_usd, "usd"), a.arithmetic])) : "No community needs action this month.", "");
   const ranked = (rows) => mdTable(["Community", ...TABLE_IDS.map((id) => metric(id).label)], rows.map((r) => [r.group_name, ...TABLE_IDS.map((id) => fmt(r[id], metric(id).unit))]));
   lines.push("## Strongest five communities by occupancy", "", "Excluding communities that need attention.", "", ranked(m.top), "");
   lines.push("## Weakest five communities by occupancy", "", ranked(m.bottom), "");

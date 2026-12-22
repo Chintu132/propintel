@@ -6,6 +6,7 @@
 !app/**/*.py
 !app/recordings.json
 !app/taxonomy.json
+!app/partners.json
 !app/triage_model.json
 !app/static/
 !app/static/*

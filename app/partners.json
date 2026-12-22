@@ -1,0 +1,224 @@
+{
+ "note": "Invented towns, map positions and businesses. Nothing here is real.",
+ "max_miles": 15,
+ "towns": {
+  "Ridgemont": [
+   10,
+   60
+  ],
+  "Northfield": [
+   18,
+   70
+  ],
+  "Fairview": [
+   26,
+   62
+  ],
+  "Oakmont": [
+   20,
+   50
+  ],
+  "Port Alder": [
+   60,
+   66
+  ],
+  "Bayport": [
+   70,
+   60
+  ],
+  "Gull Harbor": [
+   66,
+   50
+  ],
+  "Dunmore": [
+   36,
+   18
+  ],
+  "Red Mesa": [
+   48,
+   12
+  ],
+  "Calloway": [
+   42,
+   26
+  ]
+ },
+ "businesses": [
+  {
+   "name": "Two Ladders Painting",
+   "category": "painting and cleaning",
+   "at": [
+    14,
+    62
+   ]
+  },
+  {
+   "name": "Bright Bucket Cleaning",
+   "category": "painting and cleaning",
+   "at": [
+    21,
+    66
+   ]
+  },
+  {
+   "name": "Tidewash Turnover Crew",
+   "category": "painting and cleaning",
+   "at": [
+    64,
+    62
+   ]
+  },
+  {
+   "name": "Clean Slate Unit Turns",
+   "category": "painting and cleaning",
+   "at": [
+    41,
+    17
+   ]
+  },
+  {
+   "name": "Plank and Pile Floors",
+   "category": "flooring",
+   "at": [
+    17,
+    56
+   ]
+  },
+  {
+   "name": "Harborline Flooring",
+   "category": "flooring",
+   "at": [
+    68,
+    56
+   ]
+  },
+  {
+   "name": "Redstone Carpet Works",
+   "category": "flooring",
+   "at": [
+    45,
+    20
+   ]
+  },
+  {
+   "name": "Handy Heron Repairs",
+   "category": "general repair",
+   "at": [
+    62,
+    58
+   ]
+  },
+  {
+   "name": "Patchwork Home Repair",
+   "category": "general repair",
+   "at": [
+    23,
+    58
+   ]
+  },
+  {
+   "name": "Fixwell Brothers",
+   "category": "general repair",
+   "at": [
+    39,
+    22
+   ]
+  },
+  {
+   "name": "Little Wagon Movers",
+   "category": "moving and relocation",
+   "at": [
+    19,
+    61
+   ]
+  },
+  {
+   "name": "Seabreeze Relocation",
+   "category": "moving and relocation",
+   "at": [
+    63,
+    64
+   ]
+  },
+  {
+   "name": "Mesa Moving Company",
+   "category": "moving and relocation",
+   "at": [
+    46,
+    15
+   ]
+  },
+  {
+   "name": "Neighbor Bridge Fund",
+   "category": "rent assistance",
+   "at": [
+    20,
+    58
+   ]
+  },
+  {
+   "name": "Lakeside Rent Help",
+   "category": "rent assistance",
+   "at": [
+    65,
+    60
+   ]
+  },
+  {
+   "name": "Open Door Assistance",
+   "category": "rent assistance",
+   "at": [
+    42,
+    20
+   ]
+  },
+  {
+   "name": "Ridge Valley Clinic",
+   "category": "local employer",
+   "at": [
+    16,
+    64
+   ]
+  },
+  {
+   "name": "Alder Boatworks",
+   "category": "local employer",
+   "at": [
+    61,
+    60
+   ]
+  },
+  {
+   "name": "Dunmore Seed and Feed",
+   "category": "local employer",
+   "at": [
+    38,
+    20
+   ]
+  },
+  {
+   "name": "Paper Lantern Events",
+   "category": "resident events",
+   "at": [
+    22,
+    63
+   ]
+  },
+  {
+   "name": "Dockside Food Trucks",
+   "category": "resident events",
+   "at": [
+    66,
+    61
+   ]
+  },
+  {
+   "name": "Copper Kettle Catering",
+   "category": "resident events",
+   "at": [
+    43,
+    18
+   ]
+  }
+ ]
+}

@@ -73,11 +73,11 @@ ADDITIVE = COUNTS + AMOUNTS
 LEASING = """
 WITH toured AS (SELECT DISTINCT lead_key FROM {visit} WHERE result = 'toured'),
      residents AS (SELECT DISTINCT property_id, resident_email_token AS token FROM {lease} WHERE resident_email_token IS NOT NULL)
-SELECT l.property_id, last_day(l.created_on) AS month_end, count(*) AS leads, count(t.lead_key) AS toured_leads,
+SELECT l.property_id, p.region_id, last_day(l.created_on) AS month_end, count(*) AS leads, count(t.lead_key) AS toured_leads,
     count_if(l.stage = 'signed') AS signed_leads, count(r.token) AS leads_matched_to_a_lease
-FROM {lead} l LEFT JOIN toured t ON t.lead_key = l.key
+FROM {lead} l JOIN {property} p ON p.property_id = l.property_id LEFT JOIN toured t ON t.lead_key = l.key
 LEFT JOIN residents r ON r.token = l.email_token AND r.property_id = l.property_id
-GROUP BY 1, 2
+GROUP BY 1, 2, 3
 """
 _KEEP = {
     "dim_property": ("property", ["property_id", "name", "region_id", "property_class", "year_built", "units", "city"]),
@@ -108,7 +108,7 @@ def build(spark, live):
     out["dim_month"] = live["unit_month"].select("month_end").distinct()
     out["property_month"] = property_month(spark, live)
     if {"lead", "visit"} <= set(live):
-        out["leasing_month"] = spark.sql(LEASING, **{n: live[n] for n in ("lead", "visit", "lease")})
+        out["leasing_month"] = spark.sql(LEASING, **{n: live[n] for n in ("lead", "visit", "lease", "property")})
     return {name: frame.withColumnRenamed("key", {"dim_unit": "unit_key"}.get(name, name.split("_", 1)[1] + "_key"))
             if "key" in frame.columns else frame for name, frame in out.items()}
 

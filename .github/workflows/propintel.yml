@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [test_lakehouse.py, "test_units.py lakehouse/tests/test_databricks.py"]
+        suite: [test_lakehouse.py, "test_units.py lakehouse/tests/test_edge_cases.py lakehouse/tests/test_databricks.py"]
     env:
       COMPOSE_FILE: compose.yml:lakehouse/compose.yml
     steps:

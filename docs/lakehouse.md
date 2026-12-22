@@ -33,12 +33,14 @@ Faults are planted with a fixed seed: duplicate files, a replayed batch, late ev
 
 ## Layers
 
-**Bronze** (`bronze/records`) holds every raw record as it was sent, with its source, file, file hash, batch id and load time. It is append-only. A file is recognised by its content, so loading it twice adds nothing, even under another name.
+**Bronze** (`bronze/records`) holds every raw record, with contact details already replaced, plus its source, file, file hash, batch id and load time. It is append-only. A file is recognised by its content, so loading it twice adds nothing, even under another name. Text that can't be parsed is kept only as a hash and a length, since it could contain a contact.
 
 **Silver** has one common table per subject (property, unit, lease, unit month, ledger month, make-ready, work order, lead, visit).
 
 - Every version of a record goes to a version log. The current table is updated with a Delta `MERGE` that accepts a row only if its sequence number is higher, so a late event can't overwrite a newer one, and a deleted record can't come back.
-- For snapshot feeds, a key that is missing from the next snapshot is treated as deleted. A row that is present but unreadable counts as present.
+- If two versions share a key and sequence number but say different things, one is used and the other goes to quarantine as `conflicting_version`.
+- When a mapping changes, the rows it covers are read again from Bronze, so a corrected code releases rows that were held back.
+- For snapshot feeds, a key that is missing from the next snapshot is treated as deleted. A row whose values can't be used still counts as present, as long as its key can be read. An export with a header and no rows can't be told from a missing one, so it removes nothing.
 - `silver/lease_history` is a type 2 dimension: one row per real change, with valid-from and valid-to. It is rebuilt from the version log, so a late event lands in the right place.
 - `silver/quarantine` holds rows that can't be used, with reason codes such as `bad_value:monthly_rent`, `unknown_code:status` or `orphan_key:unit`. Status `corrected` means a good version arrived later. Orphans are checked after each load, so a row that arrives before its parent is released once the parent turns up.
 - `silver/record_outcomes` gives every Bronze record exactly one outcome: applied, superseded, duplicate, quarantined or orphan. Nothing is dropped silently.
@@ -63,14 +65,23 @@ The feeds carry obviously fake names, emails and phone numbers so that the handl
 
 - Contact fields are replaced by keyed HMAC tokens while a file is being read, before Bronze is written. The same email gives the same token in every feed, so a prospect can be linked to a lease without either value.
 - The originals go to one table, `restricted/contacts`, encrypted with a second key. Both keys come from the environment.
-- Emails and phone numbers found in any other field are masked too. A name typed into a free text field is not detected.
+- A field that no mapping mentions is encrypted in the same way, because nobody has said what it holds.
+- Emails and phone numbers with separators are also masked inside mapped fields. A name, or a phone number typed as plain digits, in a mapped field that isn't listed as a contact is not detected.
+- A mapping that fills a token column from a field not listed as a contact is refused.
 - Gold holds no contact values and no tokens. Tests scan every Gold, Silver and Bronze table, the pipeline's output and the PostgreSQL tables.
 
 The raw feed files themselves still contain the contact values. In a real setup the landing area needs the same access rules as the encrypted table, and a short retention period.
 
 ## Results
 
-RESULTS
+Every number here comes from the test run in the `lakehouse` CI job.
+
+- Gold `property_month` equals the PostgreSQL view exactly: 24 communities, 18 months and 35 additive columns, which is 15,120 values with no difference. Money is compared to the cent.
+- Loading everything twice, or loading a three-community slice in three different shuffled orders, gives identical Gold tables.
+- All 63 planted faults end as the manifest says, and the quarantine counts match it.
+- No contact value is found in Gold, Silver, Bronze or the log of a full run.
+
+The feeds are made from the same synthetic data as the app, so the match shows that the pipeline undoes the differences between the systems. It says nothing about how messy a real feed would be.
 
 ## Local and Databricks
 

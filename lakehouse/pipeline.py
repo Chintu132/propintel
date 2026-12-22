@@ -19,7 +19,7 @@ from pyspark import StorageLevel
 from pyspark.sql import SparkSession, functions as F
 
 from lakehouse import gold, silver
-from lakehouse.normalize import COMMON, known_fields, load_mappings, normalize
+from lakehouse.normalize import COMMON, load_mappings, mapping_version, normalize
 from lakehouse.parse import parse_file
 from lakehouse.privacy import Keys
 
@@ -75,6 +75,7 @@ class Lakehouse:
         batch, landing = str(uuid4()), Path(landing).resolve()
         wanted = sorted(p for s in self.mappings if (landing / s).exists() for p in (landing / s).rglob("*") if p.is_file())
         wanted = [p for p in wanted if only is None or p.relative_to(landing).as_posix() in only]
+        strangers = sorted(p.name for p in landing.iterdir() if p.is_dir() and p.name not in self.mappings)
         if not wanted:
             return 0
         prefix = len(landing.as_posix()) + 1
@@ -86,16 +87,16 @@ class Lakehouse:
         log = {(r.file, r.file_hash) for r in self.read("bronze/files").select("file", "file_hash").collect()
                } if self.exists("bronze/files") else set()
         # Bronze itself decides what is loaded: a run that stopped before writing its file log is safe to repeat.
-        loaded = {r.file_hash for r in self.read("bronze/records").select("file_hash").distinct().collect()
-                  } if self.exists("bronze/records") else set()
+        loaded = {r.file_hash: r.file for r in self.read("bronze/records").select("file_hash", "file").distinct().collect()
+                  } if self.exists("bronze/records") else {}
         fresh, entries = [], []
         for file, file_hash in sorted((r.file, r.file_hash) for r in listed):
-            first = file_hash not in loaded
-            if first:
-                loaded.add(file_hash)
+            if file_hash not in loaded:
+                loaded[file_hash] = file
                 fresh.append(file)
             if (file, file_hash) not in log:
-                entries.append((file, file_hash, batch, "loaded" if first else "duplicate_content"))
+                entries.append((file, file_hash, batch, "loaded" if loaded[file_hash] == file else "duplicate_content"))
+        entries += [(name, "", batch, "no_mapping") for name in strangers if (name, "") not in log]
         if fresh:
             mappings, keys = self.mappings, self.keys
             # Records cross from Python to Spark as JSON text, which is about twice as fast as nested types.
@@ -119,17 +120,35 @@ class Lakehouse:
 
     # ---- silver
     def _new_versions(self, entity):
-        """Normalise the Bronze files this table has not seen, and add them to its version log."""
+        """Normalise the Bronze files this table has not seen under the current mapping, and log the versions.
+
+        When a mapping changes, that entity's rows are read again from Bronze, so a corrected code or a newly
+        mapped entity also applies to files that were loaded long ago."""
         table, bronze = f"silver/log/{entity}", self.read("bronze/records")
         feeds = [(mapping, raw) for mapping in self.mappings.values()
                  for raw, spec in mapping["entities"].items() if spec["to"] == entity]
         if not feeds:
             return False
+        done = {}
         if self.exists(table):
-            bronze = bronze.join(self.read(table).select("file_hash").distinct(), "file_hash", "left_anti")
-            if bronze.where(F.col("entity").isin([raw for _, raw in feeds])).isEmpty():
-                return True
-        frames = [normalize(bronze, mapping, raw) for mapping, raw in feeds]
+            wanted = {(m["source"], raw): mapping_version(m, raw) for m, raw in feeds}
+            for r in self.read(table).groupBy("source", "raw_entity", "mapping_version").agg(
+                    F.collect_set("file_hash").alias("files")).collect():
+                feed = (r.source, r.raw_entity)
+                if wanted.get(feed) == r.mapping_version:
+                    done[feed] = r.files
+                else:
+                    DeltaTable.forPath(self.spark, self.path(table)).delete(
+                        (F.col("source") == r.source) & (F.col("raw_entity") == r.raw_entity)
+                        & (F.col("mapping_version") == r.mapping_version))
+        frames = []
+        for mapping, raw in feeds:
+            rows = bronze.where((F.col("source") == mapping["source"]) & (F.col("entity") == raw)
+                                & ~F.col("file_hash").isin(done.get((mapping["source"], raw), [])))
+            if not done or not rows.isEmpty():
+                frames.append(normalize(rows, mapping, raw))
+        if not frames:
+            return True
         new = frames[0]
         for frame in frames[1:]:
             new = new.unionByName(frame)
@@ -141,43 +160,27 @@ class Lakehouse:
             return None
         log = self.read(f"silver/log/{entity}")
         changes = silver.current(silver.good(log).unionByName(silver.snapshot_deletes(log)), entity)
-        self.merge(changes, f"silver/{entity}", "t.key = s.key", update="s.seq > t.seq")
+        # The source rows come from the whole log. Equal sequence numbers matter when a snapshot arrives in parts.
+        self.merge(changes, f"silver/{entity}", "t.key = s.key", update="s.seq >= t.seq AND s.row_hash <> t.row_hash")
         return entity
 
     def silver(self):
         with ThreadPoolExecutor(3) as pool:
             entities = [e for e in pool.map(self._apply, COMMON) if e]
-        self.save(silver.history(self.read("silver/log/lease"), "lease"), "silver/lease_history")
+        if "lease" in entities:
+            self.save(silver.history(self.read("silver/log/lease"), "lease"), "silver/lease_history")
         live, orphans = silver.split_orphans({e: self.read(f"silver/{e}") for e in entities})
-        results = self._unmapped()
+        bronze = self.read("bronze/records")
+        results = silver.unmapped(bronze, self.mappings)
         for entity in entities:
-            results = results.unionByName(silver.outcomes(self.read(f"silver/log/{entity}"), orphans.get(entity)))
+            results = results.unionByName(silver.outcomes(
+                self.read(f"silver/log/{entity}"), entity, orphans.get(entity)))
         self.save(results, "silver/record_outcomes")
         logs = [silver.good(self.read(f"silver/log/{entity}")).select("key", "seq") for entity in entities]
         self.save(silver.quarantine(self.read("silver/record_outcomes"), reduce(lambda a, b: a.union(b), logs)),
                   "silver/quarantine")
-        self._drift()
+        self.save(silver.drift(bronze, self.mappings), "silver/schema_drift")
         return live
-
-    def _unmapped(self):
-        """Records no mapping covers (a new entity, or text that could not be read) are held back, not dropped."""
-        known = [F.struct(F.lit(s).alias("source"), F.lit(raw).alias("entity"))
-                 for s, m in self.mappings.items() for raw in m["entities"]]
-        rows = self.read("bronze/records").where(~F.struct("source", "entity").isin(known))
-        reason = F.when(F.col("entity") == "_unreadable", "unreadable_record").otherwise("unknown_entity")
-        nothing = F.lit(None).cast("string")
-        return rows.select("record_id", "file_hash", "source", F.col("entity").alias("raw_entity"),
-                           nothing.alias("raw_key"), nothing.alias("key"), F.lit(None).cast("bigint").alias("seq"),
-                           F.lit("quarantined").alias("outcome"), F.array(reason).alias("reasons"))
-
-    def _drift(self):
-        """Fields that no mapping mentions: kept in Bronze and listed here for someone to look at."""
-        known = [f"{s}/{raw}/{name}" for s, m in self.mappings.items() for raw in m["entities"]
-                 for name in known_fields(m, raw)]
-        seen = (self.read("bronze/records").where("entity <> '_unreadable'")
-                .select("source", "entity", "file", F.explode(F.map_keys("payload")).alias("field"))
-                .groupBy("source", "entity", "field").agg(F.min("file").alias("first_file"), F.count("*").alias("records")))
-        self.save(seen.where(~F.concat_ws("/", "source", "entity", "field").isin(known)), "silver/schema_drift")
 
     # ---- gold
     def gold(self, live):

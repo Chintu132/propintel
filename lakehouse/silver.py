@@ -6,6 +6,7 @@ out from that log by sequence number, so the order in which files arrive doesn't
 from pyspark.sql import Window, functions as F
 
 from lakehouse.normalize import COMMON, PARENTS, SYSTEM
+from lakehouse.parse import UNREADABLE, known_fields
 
 
 def good(log):
@@ -14,7 +15,11 @@ def good(log):
 
 def snapshot_deletes(log):
     """A key that is missing from the next snapshot was removed at the source. Bad rows still count as present."""
-    rows = log.where(F.col("snapshot").isNotNull() & F.col("seq").isNotNull())
+    # A row whose own export time can't be read still belongs to its file's export.
+    file_seq = F.max("seq").over(Window.partitionBy("file_hash", "raw_entity"))
+    file_time = F.max("effective_at").over(Window.partitionBy("file_hash", "raw_entity"))
+    rows = (log.where("snapshot IS NOT NULL").withColumn("seq", F.coalesce("seq", file_seq))
+            .withColumn("effective_at", F.coalesce("effective_at", file_time)).where("seq IS NOT NULL"))
     exports = rows.select("source", "raw_entity", "snapshot", "seq", "effective_at").distinct()
     order = Window.partitionBy("source", "raw_entity", "snapshot").orderBy("seq")
     following = exports.select("source", "raw_entity", "snapshot", "seq", F.lead("seq").over(order).alias("next_seq"),
@@ -36,13 +41,21 @@ def latest(changes):
     return changes.withColumn("_n", F.row_number().over(order)).where("_n = 1").drop("_n")
 
 
+def content(entity):
+    """A hash of what a row says, to tell a repeat from a change."""
+    return F.sha2(F.to_json(F.struct("op", *COMMON[entity])), 256)
+
+
 def current(changes, entity):
     return latest(changes).select("key", "source", "seq", "effective_at", (F.col("op") == "delete").alias("is_deleted"),
-                                  *COMMON[entity])
+                                  content(entity).alias("row_hash"), *COMMON[entity])
 
 
 def history(log, entity):
-    """Slowly changing dimension, type 2: one row per version that really differs, with its dates."""
+    """Slowly changing dimension, type 2: one row per version that really differs, with its dates.
+
+    Versions follow the sequence number. If a source's clock steps back, the later version keeps the earlier
+    one's time, so intervals never overlap. Two changes at the same moment give the first one no duration."""
     columns = list(COMMON[entity])
     versions = good(log).unionByName(snapshot_deletes(log))
     first = Window.partitionBy("key", "seq").orderBy("op", "record_id")
@@ -51,6 +64,8 @@ def history(log, entity):
     order = Window.partitionBy("key").orderBy("seq")
     versions = (versions.withColumn("_state", state).withColumn("_before", F.lag("_state").over(order))
                 .where("_before IS NULL OR _before <> _state"))
+    so_far = order.rowsBetween(Window.unboundedPreceding, Window.currentRow)
+    versions = versions.withColumn("effective_at", F.max("effective_at").over(so_far))
     return (versions.withColumn("valid_to", F.lead("effective_at").over(order))
             .where("op <> 'delete'")
             .select("key", "source", "seq", F.col("effective_at").alias("valid_from"), "valid_to",
@@ -76,10 +91,15 @@ def split_orphans(tables):
     return live, orphans
 
 
-def outcomes(log, orphans=None):
+def outcomes(log, entity, orphans=None):
     """What happened to every record: applied, superseded, duplicate, quarantined or orphan. Nothing is left out."""
-    base = log.select(*SYSTEM)
     usable = F.size("reasons") == 0
+    base = log.select(*SYSTEM, content(entity).alias("_content"))
+    # The same key and sequence number with other content is a contradiction, not a repeat. The first is used.
+    first = F.first("_content").over(Window.partitionBy("key", "seq", usable).orderBy("record_id"))
+    base = base.withColumn("_first", first).withColumn(
+        "reasons", F.when(usable & (F.col("_content") != F.col("_first")), F.array(F.lit("conflicting_version")))
+        .otherwise(F.col("reasons")))
     same = Window.partitionBy("key", "seq", usable).orderBy("record_id")
     newest = Window.partitionBy("key", usable)
     ranked = base.withColumn("_copy", F.row_number().over(same)).withColumn("_top", F.max("seq").over(newest))
@@ -104,3 +124,23 @@ def quarantine(results, good_versions):
     status = F.when((F.col("outcome") == "quarantined") & (F.col("_good") > F.col("seq")), "corrected").otherwise("open")
     return held.join(fixed, "key", "left").withColumn("status", status).select(
         "record_id", "source", "raw_entity", "raw_key", "seq", "outcome", "reasons", "status")
+
+
+def unmapped(bronze, mappings):
+    """Records no mapping covers (a new entity, or text that could not be read) are held back, not dropped."""
+    known = [F.struct(F.lit(s).alias("source"), F.lit(raw).alias("entity")) for s, m in mappings.items() for raw in m["entities"]]
+    reason = F.when(F.col("entity") == UNREADABLE, "unreadable_record").otherwise("unknown_entity")
+    nothing = F.lit(None).cast("string")
+    return bronze.where(~F.struct("source", "entity").isin(known)).select(
+        "record_id", "file_hash", "source", F.col("entity").alias("raw_entity"), nothing.alias("raw_key"),
+        nothing.alias("key"), F.lit(None).cast("bigint").alias("seq"), F.lit("quarantined").alias("outcome"),
+        F.array(reason).alias("reasons"))
+
+
+def drift(bronze, mappings):
+    """Fields that no mapping mentions, and the file each one first appeared in."""
+    known = [f"{s}/{raw}/{name}" for s, m in mappings.items() for raw in m["entities"] for name in known_fields(m, raw)]
+    seen = (bronze.where(F.col("entity") != UNREADABLE)
+            .select("source", "entity", "file", F.explode(F.map_keys("payload")).alias("field"))
+            .groupBy("source", "entity", "field").agg(F.min("file").alias("first_file"), F.count("*").alias("records")))
+    return seen.where(~F.concat_ws("/", "source", "entity", "field").isin(known))

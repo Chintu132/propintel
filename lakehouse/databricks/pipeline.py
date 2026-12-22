@@ -1,12 +1,14 @@
 """The lakehouse as a Lakeflow declarative pipeline. Not run on Databricks yet.
 
 Only the reading of files and the table definitions are Databricks-specific. The rules come from the same
-modules as the local pipeline. Two things differ from the local run:
+modules as the local pipeline. What differs from the local run:
 
 * Current rows are worked out from the version log on each refresh, where the local pipeline uses MERGE.
   The result is the same, because both keep the highest sequence number per key.
 * Auto Loader remembers file names, not content. A copy of a file under another name is loaded, and its
   records are then marked as duplicates; locally the whole file is skipped. Gold is the same.
+* Masks apply to whoever runs the pipeline. The run-as identity must be in the propintel_privacy group, or every
+  token reads as '***' and gold_leasing_month links every prospect to a lease.
 """
 import json
 
@@ -33,7 +35,7 @@ def keys():
 def new_files():
     """Auto Loader: each new file once, as bytes."""
     return (spark.readStream.format("cloudFiles").option("cloudFiles.format", "binaryFile")  # noqa: F821
-            .option("recursiveFileLookup", "true").load(spark.conf.get("propintel.landing"))  # noqa: F821
+            .option("cloudFiles.allowOverwrites", "true").option("recursiveFileLookup", "true").load(spark.conf.get("propintel.landing"))  # noqa: F821
             .where("path NOT LIKE '%manifest.json'"))
 
 
@@ -79,8 +81,8 @@ def column_list(entity, extra):
 
 
 CURRENT = [("key", "string"), ("source", "string"), ("seq", "bigint"), ("effective_at", "timestamp"),
-           ("is_deleted", "boolean")]
-LOG = [("record_id", "string"), ("file_hash", "string"), ("source", "string"), ("raw_entity", "string"),
+           ("is_deleted", "boolean"), ("row_hash", "string")]
+LOG = [("record_id", "string"), ("file_hash", "string"), ("mapping_version", "string"), ("source", "string"), ("raw_entity", "string"),
        ("key", "string"), ("raw_key", "string"), ("seq", "bigint"), ("effective_at", "timestamp"), ("op", "string"),
        ("snapshot", "string"), ("reasons", "array<string>")]
 
@@ -109,14 +111,27 @@ def split():
     return silver.split_orphans({e: spark.read.table(f"silver_{e}") for e in COMMON})  # noqa: F821
 
 
-@dp.materialized_view(name="silver_quarantine", comment="Records held back, with the reasons.")
-def silver_quarantine():
-    orphans, out = split()[1], None
+@dp.materialized_view(name="silver_record_outcomes", comment="What happened to every raw record.")
+def silver_record_outcomes():
+    orphans, out = split()[1], silver.unmapped(spark.read.table("bronze_records"), MAPPINGS)  # noqa: F821
     for entity in COMMON:
         log = spark.read.table(f"silver_log_{entity}")  # noqa: F821
-        held = silver.quarantine(silver.outcomes(log, orphans.get(entity)), silver.good(log).select("key", "seq"))
-        out = held if out is None else out.unionByName(held)
+        out = out.unionByName(silver.outcomes(log, entity, orphans.get(entity)))
     return out
+
+
+@dp.materialized_view(name="silver_quarantine", comment="Records held back, with the reasons.")
+def silver_quarantine():
+    good = None
+    for entity in COMMON:
+        rows = silver.good(spark.read.table(f"silver_log_{entity}")).select("key", "seq")  # noqa: F821
+        good = rows if good is None else good.union(rows)
+    return silver.quarantine(spark.read.table("silver_record_outcomes"), good)  # noqa: F821
+
+
+@dp.materialized_view(name="silver_schema_drift", comment="Fields that no mapping mentions.")
+def silver_schema_drift():
+    return silver.drift(spark.read.table("bronze_records"), MAPPINGS)  # noqa: F821
 
 
 # region_id is on the table, so regional managers can query it directly and see only their rows.
@@ -130,6 +145,6 @@ def gold_dim_property():
     return gold.build(spark, split()[0])["dim_property"]  # noqa: F821
 
 
-@dp.materialized_view(name="gold_leasing_month")
+@dp.materialized_view(name="gold_leasing_month", row_filter=f"ROW FILTER {FUNCTIONS}.region_filter ON (region_id)")
 def gold_leasing_month():
     return gold.build(spark, split()[0])["leasing_month"]  # noqa: F821

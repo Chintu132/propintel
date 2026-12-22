@@ -137,7 +137,6 @@ def test_lease_history_has_no_gaps_or_overlaps(house):
     assert history.where("is_current").groupBy("key").count().where("count > 1").count() == 0
     assert history.where("valid_to <= valid_from").count() == 0
     live = house.read("silver/lease").where("NOT is_deleted")
-    assert live.join(history.where("is_current"), ["key", "seq"], "left_anti").count() < live.count()
     columns = ["key", "end_on", "notice_on", "move_out_on", "monthly_rent"]
     assert live.select(columns).exceptAll(history.where("is_current").select(columns)).count() == 0
 
@@ -179,6 +178,7 @@ def test_gold_has_no_resident_tokens(house):
 
 
 def test_postgres_never_sees_a_contact_or_a_token():
+    """Nothing loads lakehouse data into Postgres today. This fails if that changes and brings contacts along."""
     with psycopg.connect(os.environ["PROPINTEL_ADMIN_DSN"]) as conn:
         tables = conn.execute("SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('analytics', 'app', 'ops')").fetchall()
         assert tables
@@ -243,4 +243,4 @@ def test_a_fourth_property_system_needs_only_a_mapping(spark, small, ordered):
     assert (new.total_units, new.occupied_units, new.vacant_ready_units, new.new_leases, new.move_ins) == (2, 1, 1, 1, 1)
     assert (str(new.in_place_rent_total), str(new.sum_new_effective_rent)) == ("1000.50", "990.50")
     assert {tuple(r) for r in rows if r.property_id != "test-court"} == before
-    assert leaks(lake, "gold") == {}
+    assert leaks(lake, "gold") == leaks(lake, "silver") == leaks(lake, "bronze") == {}

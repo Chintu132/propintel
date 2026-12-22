@@ -64,6 +64,8 @@ def test_the_databricks_tables_equal_the_local_gold(spark, small, ordered, tmp_p
             a, b = tables[f"gold_{name}"][0](), ordered.read(f"gold/{name}")
             assert a.count() == b.count() > 0
             assert a.exceptAll(b).count() == 0 and b.exceptAll(a).count() == 0
+        assert spark.table("silver_record_outcomes").count() == spark.table("bronze_records").count()
+        assert spark.table("silver_quarantine").count() >= ordered.read("silver/quarantine").count() > 0
         assert not [f for f in spark.table("silver_lease_history").columns if "token" in f]
     finally:
         spark.sql("USE default")

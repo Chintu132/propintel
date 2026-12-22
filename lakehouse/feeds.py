@@ -451,7 +451,7 @@ class Feeds:
             if day == date(2026, 3, 31):  # someone typed a phone number and an email into a free field
                 for item, note in zip(items["tenancies"][:2], ("call 000-555-01234 after 5", "mail fake.resident00077@example.invalid")):
                     item["remark"] = note
-                    self.fault("contact_in_free_text", src, "masked", entity="tenancies", key=item["id"], column="remark")
+                    self.fault("contact_in_free_text", src, "sealed", entity="tenancies", key=item["id"], column="remark")
             for endpoint, rows in items.items():
                 pages = [rows[i:i + PAGE] for i in range(0, len(rows), PAGE)]
                 for n, page in enumerate(pages, 1):

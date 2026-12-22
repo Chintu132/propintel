@@ -1,4 +1,5 @@
 -- Unity Catalog rules used by pipeline.py. Not run on Databricks yet.
+-- The identity that runs the pipeline must be in propintel_admins and propintel_privacy.
 -- Groups: propintel_admins see everything; propintel_region_<region id> see one region.
 USE CATALOG IDENTIFIER(:catalog);
 CREATE SCHEMA IF NOT EXISTS IDENTIFIER(:schema);

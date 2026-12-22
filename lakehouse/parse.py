@@ -11,6 +11,16 @@ import json
 from lakehouse.privacy import Masker
 
 UNREADABLE = "_unreadable"
+OPERATIONS = {"insert": "upsert", "update": "upsert", "upsert": "upsert", "delete": "delete"}
+csv.field_size_limit(10_000_000)
+
+
+def known_fields(mapping, entity):
+    """Fields the mapping reads or knowingly ignores. Anything else is new: its values are sealed and it is logged."""
+    spec = mapping["entities"].get(entity, {"columns": {}, "key": []})
+    used = {rule["from"] if isinstance(rule, dict) else rule for rule in spec["columns"].values()}
+    extra = {mapping["sequence"]["from"], mapping["effective"]["from"]}
+    return used | set(spec["key"]) | set(mapping.get("ignore", [])) | extra
 
 
 def _flat(row, prefix=""):
@@ -32,21 +42,25 @@ def _json(text):
 
 def _csv(name, text, shape):
     for row in csv.DictReader(io.StringIO(text)):
-        if None in row or None in row.values():
-            raise ValueError("a row has more or fewer cells than the header")
-        yield name.rsplit("/", 1)[-1].split(".")[0], "upsert", row
+        if None in row or None in row.values():  # more or fewer cells than the header
+            yield _unreadable(json.dumps(list(row.values())))
+        else:
+            yield name.rsplit("/", 1)[-1].split(".")[0], "upsert", row
 
 
 def _events(line, shape):
     event = _json(line)
     row = _flat(event[shape["data"]])
     row.update({f"_{k}": v if isinstance(v, str) else json.dumps(v) for k, v in event.items() if k != shape["data"]})
-    return event[shape["entity"]], "delete" if event[shape["op"]] == "delete" else "upsert", row
+    return event[shape["entity"]], OPERATIONS.get(event[shape["op"]], "unknown"), row
 
 
 def _pages(name, text, shape):
     page = _json(text)
     for item in page[shape["items"]]:
+        if not isinstance(item, dict):
+            yield _unreadable(json.dumps(item))
+            continue
         yield page[shape["entity"]], "delete" if item.get(shape["removed"]) else "upsert", _flat(item)
 
 
@@ -66,7 +80,7 @@ def raw_records(name, text, shape):
         return
     try:
         yield from list({"csv": _csv, "json_pages": _pages}[kind](name, text, shape))
-    except (ValueError, KeyError, AttributeError, TypeError):
+    except (ValueError, KeyError, AttributeError, TypeError, csv.Error):
         yield _unreadable(text)
 
 
@@ -75,7 +89,7 @@ def parse_file(name, content, mapping, keys):
     out = []
     contacts, masker, sent = mapping.get("contacts", {}), Masker(keys), set()
     for number, (entity, op, row) in enumerate(raw_records(name, content.decode("utf-8", "replace"), mapping["format"])):
-        safe = {}
+        safe, expected = {}, known_fields(mapping, entity)
         for key, value in row.items():
             if value is None or not value.strip():
                 safe[key] = None
@@ -83,6 +97,8 @@ def parse_file(name, content, mapping, keys):
                 safe[key] = masker.token(contacts[key], value)
             elif entity == UNREADABLE:
                 safe[key] = value
+            elif key not in expected:  # nobody has said what this is, so it is sealed like a contact
+                safe[key] = masker.token("unmapped", value)
             else:
                 safe[key] = masker.text(value)
         new = []

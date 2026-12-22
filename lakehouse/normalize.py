@@ -5,6 +5,8 @@ there is no source name in this file. A value that can't be read is never guesse
 of reasons and goes to quarantine.
 """
 from difflib import SequenceMatcher
+import hashlib
+import json
 from pathlib import Path
 import re
 
@@ -67,6 +69,17 @@ def check_mapping(mapping):
         missing = {c for c, kind in columns.items() if kind.endswith("!")} - set(spec["columns"])
         if unknown or missing:
             raise ValueError(f"{where}: unknown columns {sorted(unknown)}, missing columns {sorted(missing)}")
+        plain = {c for c, raw_field in spec["columns"].items() if c.endswith("_token")
+                 and raw_field not in mapping.get("contacts", {})}
+        if plain:  # without this a real name would be stored in a column that is called a token
+            raise ValueError(f"{where}: {sorted(plain)} must read fields listed under contacts")
+
+
+def mapping_version(mapping, raw_entity):
+    """Changes when anything that affects this entity's rows changes, so that old rows are read again."""
+    parts = {k: v for k, v in mapping.items() if k != "entities"}
+    text = json.dumps([parts, mapping["entities"][raw_entity], COMMON[mapping["entities"][raw_entity]["to"]]], sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 # ---------------------------------------------------------------- community names typed by people
@@ -92,6 +105,9 @@ def match_community(text, names, floor=0.85, lead=0.08):
 
 # ---------------------------------------------------------------- one column
 
+_AMOUNT = r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$"
+
+
 def _lookup(raw, table):
     pairs = [F.lit(x) for item in table.items() for x in (str(item[0]), str(item[1]))]
     return F.create_map(*pairs)[raw]
@@ -116,11 +132,12 @@ def _column(source, mapping, name, kind, rule):
     elif kind == "int":
         value = F.expr(f"try_cast(trim(payload['{rule['from']}']) AS INT)")
     elif kind == "percent":
-        value = F.expr(f"try_cast(trim(payload['{rule['from']}']) AS DECIMAL(5,2))")
+        value = F.when(raw.rlike(_AMOUNT), F.expr(f"try_cast(trim(payload['{rule['from']}']) AS DECIMAL(5,2))"))
     elif kind == "money" and mapping["money"] == "cents":
-        value = (F.expr(f"try_cast(trim(payload['{rule['from']}']) AS DECIMAL(16,0))") / F.lit(100)).cast("decimal(18,2)")
-    elif kind == "money":
-        value = F.expr(f"try_cast(replace(trim(payload['{rule['from']}']), ',', '') AS DECIMAL(18,2))")
+        whole = F.expr(f"try_cast(trim(payload['{rule['from']}']) AS DECIMAL(16,0))")
+        value = F.when(raw.rlike(r"^-?\d+$"), (whole / F.lit(100)).cast("decimal(18,2)"))
+    elif kind == "money":  # "1.234,00" or a third decimal is refused, not rounded
+        value = F.when(raw.rlike(_AMOUNT), F.expr(f"try_cast(replace(trim(payload['{rule['from']}']), ',', '') AS DECIMAL(18,2))"))
     elif kind == "flag":
         value, problem = _lookup(F.lower(raw), {"true": "true", "false": "false"}) == "true", "unknown_code"
     elif kind == "community":
@@ -140,7 +157,7 @@ def _column(source, mapping, name, kind, rule):
 
 # ---------------------------------------------------------------- one entity
 
-SYSTEM = ["record_id", "file_hash", "source", "raw_entity", "key", "raw_key", "seq", "effective_at", "op",
+SYSTEM = ["record_id", "file_hash", "mapping_version", "source", "raw_entity", "key", "raw_key", "seq", "effective_at", "op",
           "snapshot", "reasons"]
 
 
@@ -157,7 +174,7 @@ def normalize(bronze, mapping, raw_entity):
     seq = F.unix_seconds(at) if order.get("type") == "time" else F.expr(f"try_cast(payload['{order['from']}'] AS BIGINT)")
     checks = F.when(F.col("op") == "delete", F.array().cast("array<string>")).otherwise(
         F.filter(F.array(*[reason.cast("string") for _, reason in pairs.values()]), lambda x: x.isNotNull()))
-    always = F.filter(F.array(F.when(no_key, F.lit("missing_key")),
+    always = F.filter(F.array(F.when(no_key, F.lit("missing_key")), F.when(F.col("op") == "unknown", F.lit("unknown_operation")),
                               F.when(seq.isNull() | at.isNull(), F.lit("missing_sequence"))), lambda x: x.isNotNull())
     # For a snapshot feed: which export this record belongs to. A key missing from the next one was removed.
     snapshot = F.lit(None).cast("string")
@@ -166,18 +183,11 @@ def normalize(bronze, mapping, raw_entity):
         snapshot = F.coalesce(F.col("payload")[group], F.lit("")) if group else F.lit("")
     values = [value.cast(TYPES[COMMON[spec["to"]][c].rstrip("!")]).alias(c) for c, (value, _) in pairs.items()]
     return rows.select(
-        "record_id", "file_hash", "source", F.col("entity").alias("raw_entity"),
+        "record_id", "file_hash", F.lit(mapping_version(mapping, raw_entity)).alias("mapping_version"), "source",
+        F.col("entity").alias("raw_entity"),
         F.concat(F.lit(f"{source}|"), raw_key).alias("key"), raw_key.alias("raw_key"), seq.alias("seq"),
         at.alias("effective_at"), "op", snapshot.alias("snapshot"), F.concat(always, checks).alias("reasons"), *values)
 
 
 TYPES = {"text": "string", "ref": "string", "community": "string", "community_name": "string", "date": "date",
           "int": "int", "percent": "decimal(5,2)", "money": "decimal(18,2)", "flag": "boolean"}
-
-
-def known_fields(mapping, raw_entity):
-    """Fields the mapping reads or knowingly ignores. Anything else is a new column and gets logged."""
-    spec = mapping["entities"][raw_entity]
-    used = {rule["from"] if isinstance(rule, dict) else rule for rule in spec["columns"].values()}
-    return used | set(spec["key"]) | set(mapping.get("ignore", [])) | {mapping["sequence"]["from"],
-                                                                       mapping["effective"]["from"]}

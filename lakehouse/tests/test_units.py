@@ -40,8 +40,8 @@ def test_keys_are_required_and_never_printed(monkeypatch):
 
 def test_contacts_in_unmapped_text_are_masked_but_ids_dates_and_money_are_not():
     masker = Masker(KEYS)
-    masked = masker.text("call 000-555-01234 or mail fake.resident00001@example.invalid")
-    assert "555" not in masked and "@" not in masked and masked.count("tok_") == 2
+    masked = masker.text("call 000-555-01234 or (000)555-0123, (000) 555-0123, mail fake.resident00001@example.invalid")
+    assert "555" not in masked and "@" not in masked and masked.count("tok_") == 4
     for plain in ("2025-02-01T12:00:00Z", "2025-01-31 23:30:00", "1,234,567.00", "apt-4167/2025-02-28", "AG990001"):
         assert masker.text(plain) == plain
 
@@ -68,8 +68,24 @@ def test_broken_text_is_reported_without_its_content():
     assert [r["entity"] for r in rows] == ["_unreadable"] and "fake" not in json.dumps(rows)
     rows = parse_file("pms_gamma/x/places/page-001.json", b"<html>busy</html>", MAPPINGS["pms_gamma"], KEYS)
     assert [r["entity"] for r in rows] == ["_unreadable"]
-    rows = parse_file("pms_alpha/x/doors.csv", b"a,b\n1\n", MAPPINGS["pms_alpha"], KEYS)
-    assert [r["entity"] for r in rows] == ["_unreadable"]
+    rows = parse_file("pms_alpha/x/doors.csv", b"door_ref,site_code\n1\nD1,S01\n", MAPPINGS["pms_alpha"], KEYS)
+    assert [r["entity"] for r in rows] == ["_unreadable", "doors"]  # one short row does not cost the whole file
+    rows = parse_file("pms_gamma/x/places/page-001.json", b'{"endpoint": "places", "items": [7, {"id": "9002"}]}',
+                      MAPPINGS["pms_gamma"], KEYS)
+    assert [r["entity"] for r in rows] == ["_unreadable", "places"]
+
+
+def test_values_nobody_mapped_are_sealed():
+    text = b"door_ref,site_code,neighbour\nD1,S01,Avery Fakename00001\n"
+    (row,) = parse_file("pms_alpha/x/doors.csv", text, MAPPINGS["pms_alpha"], KEYS)
+    assert row["payload"]["door_ref"] == "D1" and row["payload"]["neighbour"].startswith("tok_unmapped_")
+    (row,) = parse_file("pms_alpha/x/guests.csv", b"guest\nAvery Fakename00001\n", MAPPINGS["pms_alpha"], KEYS)
+    assert "Fakename" not in json.dumps(row)
+
+
+def test_an_operation_nobody_knows_is_not_treated_as_an_update():
+    line = b'{"seq":1,"op":"REMOVE","table":"complex","at":"x","row":{"complex_id":"cx-501"}}'
+    assert parse_file("pms_beta/x/e.jsonl", line, MAPPINGS["pms_beta"], KEYS)[0]["op"] == "unknown"
 
 
 def test_typed_community_names_find_the_right_community():
@@ -85,3 +101,10 @@ def test_a_mapping_with_a_wrong_or_missing_column_is_refused():
     bad = {"source": "x", "entities": {"rooms": {"to": "unit", "key": ["id"], "columns": {"colour": "c"}}}}
     with pytest.raises(ValueError, match="x.rooms: unknown columns .*colour.*missing columns"):
         check_mapping(bad)
+
+
+def test_a_mapping_that_forgets_a_contact_field_is_refused():
+    mapping = json.loads(json.dumps(MAPPINGS["pms_beta"]))
+    del mapping["contacts"]["occupant.full_name"]
+    with pytest.raises(ValueError, match="resident_name_token.*contacts"):
+        check_mapping(mapping)

@@ -2,5 +2,8 @@ pyspark==4.3.0
 delta-spark==4.5.0
 cryptography==51.0.1
 PyYAML==6.0.5
+# The seed also sorts the demo tickets, which needs these two app libraries.
+pydantic==2.14.4
+httpx2==2.17.0
 psycopg[binary]==3.3.3
 pytest==8.4.2

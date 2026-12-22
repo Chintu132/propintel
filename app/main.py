@@ -6,12 +6,13 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import triage
 from app.analytics import Analytics, AnalyticsError, Unavailable
 from app.config import Settings
 from app.ask import AskService
 from app.db import database_ready
 from app.recordings import pinned
-from app.schemas import Question
+from app.schemas import Question, Ticket
 
 
 ASSETS = Path(__file__).parent
@@ -112,6 +113,24 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
                     days: int = 90):
         return answer("upcoming_expirations", **_clean({"scope": _scope(level, ids), "month": month,
                                                          "days": days}))
+
+    @app.get("/api/triage/summary")
+    def triage_summary(level: str | None = None, ids: str | None = None, month: str | None = None):
+        return answer("triage_summary", **_clean({"scope": _scope(level, ids), "month": month}))
+
+    @app.get("/api/triage/queue")
+    def triage_queue(queue: str = "urgent", level: str | None = None, ids: str | None = None,
+                     month: str | None = None, limit: int = 25):
+        return answer("triage_queue", **_clean({"queue": queue, "scope": _scope(level, ids), "month": month, "limit": limit}))
+
+    @app.get("/api/triage/taxonomy")
+    def triage_taxonomy():
+        return triage.taxonomy()
+
+    @app.post("/api/triage/try")
+    def triage_try(body: Ticket):
+        """Rules and trained model only. The text is not stored and no paid model is called."""
+        return triage.classify(body.text).as_dict()
 
     @app.post("/api/ask")
     async def ask(body: Question, request: Request, response: Response):

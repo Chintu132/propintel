@@ -9,6 +9,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from functools import reduce
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -35,7 +36,7 @@ def local_spark():
                .config("spark.driver.extraJavaOptions", "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC "
                        # That compiler gets only 48 MB for its output by default, and a full load can fill it.
                        "-XX:ReservedCodeCacheSize=256m")
-               .config("spark.driver.memory", "1200m").config("spark.sql.shuffle.partitions", "4")
+               .config("spark.driver.memory", os.getenv("LAKEHOUSE_DRIVER_MEMORY", "1200m")).config("spark.sql.shuffle.partitions", "4")
                .config("spark.databricks.delta.snapshotPartitions", "1").config("spark.ui.enabled", "false")
                .config("spark.sql.session.timeZone", "UTC").config("spark.sql.debug.maxToStringFields", "0"))
     spark = configure_spark_with_delta_pip(builder).getOrCreate()

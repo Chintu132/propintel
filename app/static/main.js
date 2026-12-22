@@ -6,9 +6,10 @@ import * as portfolio from "./portfolio.js";
 import * as property from "./property.js";
 import * as ask from "./ask.js";
 import * as report from "./report.js";
+import * as triage from "./triage.js";
 
-const ROUTES = { portfolio, property, ask, report };
-const TITLES = { portfolio: "Portfolio", property: "Community", ask: "Ask", report: "Report" };
+const ROUTES = { portfolio, property, triage, ask, report };
+const TITLES = { portfolio: "Portfolio", property: "Community", triage: "Triage", ask: "Ask", report: "Report" };
 const main = document.getElementById("main");
 let renderCount = 0;
 

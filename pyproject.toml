@@ -22,7 +22,7 @@ ui = ["playwright>=1.49"]
 packages = ["app"]
 
 [tool.setuptools.package-data]
-app = ["static/*"]
+app = ["static/*", "*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

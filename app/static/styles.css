@@ -273,3 +273,11 @@ td.nowrap { white-space: nowrap; }
 .sample { font-size: 0.72rem; color: var(--muted); font-weight: 500; }
 .sample.low { color: var(--warn); font-weight: 600; }
 .next-step { display: block; font-size: 0.82rem; }
+
+/* triage */
+.try-form { display: grid; gap: 10px; justify-items: start; margin-bottom: 10px; }
+.try-form .field { width: 100%; }
+.try-form textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid #9db5b1; border-radius: 8px; resize: vertical; }
+.ticket-text { margin: 4px 0; overflow-wrap: anywhere; }
+.bar { height: 6px; border-radius: 3px; background: var(--accent); margin-top: 4px; min-width: 2px; }
+.page-triage .card, .page-triage .kpi-grid { margin-bottom: 18px; }

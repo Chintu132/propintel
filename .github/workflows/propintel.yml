@@ -33,6 +33,7 @@ jobs:
         suite: [test_lakehouse.py, "test_units.py lakehouse/tests/test_edge_cases.py lakehouse/tests/test_databricks.py"]
     env:
       COMPOSE_FILE: compose.yml:lakehouse/compose.yml
+      LAKEHOUSE_DRIVER_MEMORY: 4g
     steps:
       - uses: actions/checkout@v4
         with:

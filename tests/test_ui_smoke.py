@@ -198,7 +198,7 @@ def test_phone_shows_community_cards(browser, base_url):
 def test_mobile_has_no_sideways_scroll(browser, base_url):
     context = browser.new_context(viewport={"width": 375, "height": 812})
     page = context.new_page()
-    for route in ("", "#/property/harbor-point", "#/ask", "#/report"):
+    for route in ("", "#/property/harbor-point", "#/ask", "#/report", "#/health"):
         page.goto(f"{base_url}/{route}")
         page.wait_for_selector("h1")
         page.wait_for_timeout(500)
@@ -236,4 +236,46 @@ def test_community_page_and_report_show_actions(page, base_url):
     with page.expect_download() as download:
         page.click("#download-md")
     assert "## Recommended actions" in open(download.value.path(), encoding="utf-8").read()
+    assert page.problems == []
+
+
+def test_propose_and_approve_with_the_keyboard(page, base_url):
+    page.goto(f"{base_url}/#/property/cedar-commons")
+    page.focus("#prop-actions button:has-text('Propose this action') >> nth=0")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".proposal")
+    assert "Nothing outside PropIntel changes" in page.inner_text(".proposal")
+    page.focus(".proposal button:has-text('Approve')")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".proposal .pill:has-text('Approved')")
+    assert page.locator(".proposal button").count() == 0
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#my-proposals .proposal")
+    page.goto(f"{base_url}/#/health")
+    page.wait_for_selector("#eval-card table")
+    assert "Not run" in page.inner_text("#eval-card") or "passed with" in page.inner_text("#eval-card")
+    assert page.problems == []
+
+
+def test_screens_that_change_are_never_shown_from_memory(page, base_url):
+    """Leave Ask and AI Health and come back without reloading: both must show what happened in between."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url.split("/api/")[-1]) if "/api/" in r.url and r.method == "GET" else None)
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector(".badge.mode")
+    page.goto(f"{base_url}/#/health")
+    page.wait_for_selector("#eval-card table")
+    page.goto(f"{base_url}/#/property/cedar-commons")
+    page.click("#prop-actions button:has-text('Propose this action') >> nth=0")
+    page.wait_for_selector(".proposal")
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#my-proposals .pill:has-text('Waiting for a decision')")
+    page.click("#my-proposals button:has-text('Approve')")
+    page.wait_for_selector("#my-proposals .pill:has-text('Approved')")
+    page.goto(f"{base_url}/#/health")
+    page.wait_for_selector("#eval-card table")
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#my-proposals .pill:has-text('Approved')")
+    assert page.locator("#my-proposals button").count() == 0
+    assert asked.count("ai-health") == 2 and asked.count("ask/status") == asked.count("proposals") == 3
     assert page.problems == []

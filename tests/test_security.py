@@ -24,6 +24,8 @@ def test_reader_can_read_the_reviewed_views(settings):
     "SELECT * FROM analytics.dim_unit",
     "SELECT * FROM app.ai_turns",
     "SELECT * FROM ops.ticket",
+    "SELECT * FROM ops.proposed_action",
+    "SELECT * FROM ops.ai_run",
     "DELETE FROM ops.triaged_tickets",
     "CREATE TABLE ops.evil (a int)",
     "CREATE TEMP TABLE t (a int)",

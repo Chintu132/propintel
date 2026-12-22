@@ -1,7 +1,7 @@
 """The AI analyst: a small tool-calling loop over the governed analytics layer.
 
-The model never sees SQL or the database. It can call eight analytics functions with validated
-arguments, and every number in its final answer is checked against the tool results it cites
+The model never sees SQL or the database. It can call the functions in app/tools.py with
+validated arguments, and every number in its final answer is checked against the tool results it cites
 (app/grounding.py) before anything is returned. Each model call is reserved against the budget first.
 """
 import asyncio
@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 import json
 import logging
+import time
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -18,9 +19,12 @@ from app.budget import BudgetUnavailable, estimate_input_tokens
 from app.grounding import unverified_numbers
 from app.model_client import MAX_REQUEST_BYTES, MODEL_OUTPUT_LIMIT, ModelFailure
 
+from app.proposals import ALLOWED
+from app.schemas import EvidenceId
+from app.tools import AGENT_TOOLS, openai_tools
+
 # Grounding failures are logged so they can be fixed. The data is synthetic; no key or personal data is in them.
 log = logging.getLogger("propintel.agent")
-from app.schemas import EvidenceId
 
 MAX_MODEL_CALLS = 6
 MAX_TOOL_CALLS = 8
@@ -28,53 +32,8 @@ MAX_TOOL_ARGUMENT_CHARS = 2000
 MAX_TOOL_RESULT_BYTES = 7000
 HISTORY_TURNS = 3
 
-TOOL_NAMES = ("metrics", "rank", "trend", "compare", "what_changed", "watchlist", "property_profile",
-              "upcoming_expirations")
-
-_SCOPE = {
-    "type": "object", "description": "Where to look. level portfolio takes no ids; region and property need ids.",
-    "properties": {"level": {"type": "string", "enum": ["portfolio", "region", "property"]},
-                   "ids": {"type": "array", "items": {"type": "string"}}},
-}
-_METRIC_IDS = {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 6,
-               "description": "Metric ids from the metric list."}
-_MONTH = {"type": "string", "description": "YYYY-MM"}
-
-
-def _tool(name, description, properties, required=()):
-    return {"type": "function", "function": {
-        "name": name, "description": description,
-        "parameters": {"type": "object", "properties": properties, "required": list(required),
-                       "additionalProperties": False}}}
-
-
-TOOLS = [
-    _tool("metrics", "Metric values for a scope in one month or a month range; can group by region or property "
-          "and split by month.",
-          {"metric_ids": _METRIC_IDS, "scope": _SCOPE, "month": _MONTH, "start": _MONTH, "end": _MONTH,
-           "group_by": {"type": "string", "enum": ["none", "region", "property"]}, "by_month": {"type": "boolean"}},
-          ["metric_ids"]),
-    _tool("rank", "Rank properties or regions on one metric in a month (best or worst first). Includes the "
-          "portfolio value and the change from the prior month.",
-          {"metric_id": {"type": "string"}, "level": {"type": "string", "enum": ["property", "region"]},
-           "month": _MONTH, "order": {"type": "string", "enum": ["best", "worst"]},
-           "limit": {"type": "integer", "minimum": 1, "maximum": 24}}, ["metric_id"]),
-    _tool("trend", "Month by month values of up to 6 metrics for one scope (default: all 18 months).",
-          {"metric_ids": _METRIC_IDS, "scope": _SCOPE, "start": _MONTH, "end": _MONTH}, ["metric_ids"]),
-    _tool("compare", "Compare scopes in one month (give scopes, 2 or more) or compare months for one scope "
-          "(give months, 2 or more, and scope).",
-          {"metric_ids": _METRIC_IDS, "scopes": {"type": "array", "items": _SCOPE}, "month": _MONTH,
-           "months": {"type": "array", "items": _MONTH}, "scope": _SCOPE}, ["metric_ids"]),
-    _tool("what_changed", "Driver changes between two months for a scope, with plain-language findings and the "
-          "properties that contributed most. Use it for 'why' questions.",
-          {"scope": _SCOPE, "from_month": _MONTH, "to_month": _MONTH}, ["from_month", "to_month"]),
-    _tool("watchlist", "Properties that trip the attention rules in a month, with reasons.",
-          {"month": _MONTH}),
-    _tool("property_profile", "KPIs, 12-month trends, unit mix, expirations and make-ready queue for one property.",
-          {"property_id": {"type": "string"}, "month": _MONTH}, ["property_id"]),
-    _tool("upcoming_expirations", "Leases ending in the next 30, 60 or 90 days after a month end, with status.",
-          {"scope": _SCOPE, "month": _MONTH, "days": {"type": "integer", "enum": [30, 60, 90]}}),
-]
+TOOL_NAMES = AGENT_TOOLS
+TOOLS = openai_tools()
 
 
 # ---------------------------------------------------------------- answer contract
@@ -89,6 +48,15 @@ class Chart(BaseModel):
     title: Annotated[str, Field(max_length=120)] = ""
 
 
+class Draft(BaseModel):
+    """An action for a person to approve or reject. The code checks it before it is saved."""
+    model_config = ConfigDict(extra="forbid")
+
+    action: Annotated[str, Field(min_length=1, max_length=40)]
+    property_id: Annotated[str, Field(min_length=1, max_length=60)]
+    evidence_ids: Annotated[list[EvidenceId], Field(min_length=1, max_length=4)]
+
+
 class Answer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -96,6 +64,7 @@ class Answer(BaseModel):
     evidence_ids: Annotated[list[EvidenceId], Field(max_length=8)] = []
     chart: Chart | None = None
     follow_ups: Annotated[list[Annotated[str, Field(min_length=1, max_length=140)]], Field(max_length=3)] = []
+    proposed_action: Draft | None = None
 
 
 # ---------------------------------------------------------------- prompt
@@ -120,16 +89,21 @@ Rules:
    began) and, if useful, trend or property_profile. For "which properties need attention" use watchlist. Default to the
    latest month. Use ids from the lists below. If a call returns an error, fix the arguments and try again.
    For renewal conversion of a single community prefer renewal_conversion_3m_pct, because one month of expirations
-   at a small community is too few to judge.
+   at a small community is too few to judge. For "what should we do" use recommended_actions and say "gap to peer
+   median", never savings. For comparable communities use peer_group. For resident tickets use triage_summary.
 6. Be concise: a short direct answer first, then up to a few bullets or a small table. Suggest next steps that follow
    from the numbers (who to call, what to check), never invent facts.
 7. Cite the evidence ids of the tool results you used. Offer up to 3 short follow-up questions.
 
 Reply with one JSON object only:
-{"answer_markdown": "...", "evidence_ids": ["ev-..."], "chart": null, "follow_ups": ["..."]}
+{"answer_markdown": "...", "evidence_ids": ["ev-..."], "chart": null, "follow_ups": ["..."],
+"proposed_action": null}
 chart is null or {"evidence_id": "ev-...", "type": "line" or "bar", "x": "<row field for the x axis>",
 "y": ["<row field>", ...], "title": "..."}. A line chart suits month series (x "month"); a bar chart suits rankings
 (x "group_name", y ["value"]). Only use field names that exist in that tool result's rows.
+proposed_action is null unless the user asks for an action to be proposed or drafted. Then it is
+{"action": "<action from recommended_actions>", "property_id": "...", "evidence_ids": ["ev-..."]}. A person decides on it;
+never say that something was done.
 """
 
 
@@ -165,7 +139,7 @@ def compact_result(result, limit=MAX_TOOL_RESULT_BYTES):
     def size():
         return len(json.dumps(body, separators=(",", ":"), default=str).encode())
 
-    for key in ("make_ready_queue", "contributors", "trend", "rows"):
+    for key in ("make_ready_queue", "contributors", "trend", "by_property", "rows"):
         while size() > limit and isinstance(body.get(key), list) and len(body[key]) > 3:
             body.setdefault("truncated", {})[key] = len(body[key])
             body[key] = body[key][: max(3, len(body[key]) // 2)]
@@ -204,6 +178,8 @@ class AgentResult:
     usage: Usage = field(default_factory=Usage)
     steps: list = field(default_factory=list)
     message: str | None = None
+    timings: list = field(default_factory=list)  # one entry per model or tool call
+    draft: dict | None = None
 
 
 SAFE_TABLES_MESSAGE = ("I could not verify every number in my written answer against the data, so I am showing the "
@@ -217,6 +193,7 @@ class Agent:
         self.model = model
         self.budget = budget
         self.system_prompt = system_prompt
+        self.timings = []
 
     # ---- model call with reservation and settlement
     async def _call(self, messages, tool_choice, usage):
@@ -227,9 +204,17 @@ class Agent:
         if reservation is None:
             return None
         actual = 0
+        timing = {"kind": "model", "name": self.model.model, "ms": 0, "error": None}
+        self.timings.append(timing)
+        started = time.perf_counter()
         try:
-            turn = await self.model.complete(messages, TOOLS, tool_choice)
+            try:
+                turn = await self.model.complete(messages, TOOLS, tool_choice)
+            finally:
+                timing["ms"] = round(1000 * (time.perf_counter() - started))
+            timing["error"] = turn.error
         except ModelFailure as failure:
+            timing["error"] = str(failure)
             if failure.may_be_billed:
                 actual = reservation.cost_micro  # the provider may have processed it: charge the worst case
             await asyncio.to_thread(self.budget.settle, reservation, actual)
@@ -252,6 +237,18 @@ class Agent:
         return turn
 
     # ---- tools
+    def _timed_tool(self, call, messages_size, evidence, usage, steps):
+        started = time.perf_counter()
+        # The name comes from the model, so only known names are kept.
+        timing = {"kind": "tool", "name": call.name if call.name in TOOL_NAMES else "unknown", "ms": 0, "error": "unavailable"}
+        self.timings.append(timing)
+        try:
+            output = self._run_tool(call, messages_size, evidence, usage, steps)
+            timing["error"] = None if steps[-1]["status"] == "ok" else steps[-1]["status"]
+            return output
+        finally:
+            timing["ms"] = round(1000 * (time.perf_counter() - started))
+
     def _run_tool(self, call, messages_size, evidence, usage, steps):
         name = call.name
         step = {"tool": name}
@@ -344,8 +341,28 @@ class Agent:
             return None
         return chart.model_dump()
 
+    @staticmethod
+    def _draft(draft, evidence, steps):
+        """The proposed action, if it is on the allow-list and a cited recommended_actions result recommends it for
+        exactly that community. Otherwise None. The month is the one that result is about."""
+        if draft is None:
+            return None
+        cited = [evidence[e]["full"] for e in draft.evidence_ids if e in evidence]
+        months = [r["args"]["month"] for r in cited if r["function"] == "recommended_actions" for row in r["rows"]
+                  if row["action"] == draft.action and row.get("property_id", r["args"]["property_id"]) == draft.property_id]
+        if draft.action not in ALLOWED or len(cited) < len(draft.evidence_ids) or not months:
+            steps.append({"proposal": "dropped"})
+            return None
+        return {**draft.model_dump(), "month": max(months)}
+
     # ---- the loop
     async def ask(self, question, history=()):
+        self.timings = []
+        result = await self._ask(question, history)
+        result.timings = self.timings
+        return result
+
+    async def _ask(self, question, history=()):
         usage, steps, evidence = Usage(), [], {}
         messages = [{"role": "system", "content": self.system_prompt}]
         if history:
@@ -386,7 +403,7 @@ class Agent:
                 for call in turn.calls:
                     size = len(_dump(messages).encode())
                     try:
-                        output = await asyncio.to_thread(self._run_tool, call, size, evidence, usage, steps)
+                        output = await asyncio.to_thread(self._timed_tool, call, size, evidence, usage, steps)
                     except Unavailable:
                         return self._failed(evidence, usage, steps, "data_unavailable")
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": _dump(output)})
@@ -396,7 +413,7 @@ class Agent:
             if not problems:
                 cited, chart, follow_ups = self._finish(answer, evidence)
                 return AgentResult("answered", answer.answer_markdown, [evidence[e]["full"] for e in cited],
-                                   chart, follow_ups, usage, steps)
+                                   chart, follow_ups, usage, steps, draft=self._draft(answer.proposed_action, evidence, steps))
             steps.append({"grounding": "failed", "problems": problems})
             log.warning("propintel.agent grounding=failed attempt=%s problems=%s", "second" if corrected else "first",
                         " | ".join(str(p) for p in problems)[:800])

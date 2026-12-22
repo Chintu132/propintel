@@ -117,4 +117,8 @@ def ai_clean(local_database):
         connection.execute("DELETE FROM app.ai_reservations WHERE day >= '2031-01-01'")
         connection.execute("DELETE FROM app.ai_session_usage WHERE day >= '2031-01-01'")
         connection.execute("DELETE FROM app.ai_turns WHERE created_at >= %s", (started,))
+        connection.execute("DELETE FROM ops.ai_call USING ops.ai_run r WHERE r.run_id = ai_call.run_id AND r.created_at >= %s", (started,))
+        connection.execute("DELETE FROM ops.ai_run WHERE created_at >= %s", (started,))
+        connection.execute("DELETE FROM ops.action_audit WHERE at >= %s", (started,))
+        connection.execute("DELETE FROM ops.proposed_action WHERE created_at >= %s", (started,))
         connection.commit()

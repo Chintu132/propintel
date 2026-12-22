@@ -285,3 +285,8 @@ td.nowrap { white-space: nowrap; }
 /* peers and actions */
 .action-list { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
 .action-list p { margin: 2px 0; }
+.proposal { border: 1px solid var(--line, #d5dedb); border-radius: 8px; padding: 12px; margin-top: 12px; }
+.action-list .btn { margin: 6px 0; }
+.proposal .flag-head strong { text-transform: capitalize; }
+.proposal code { overflow-wrap: anywhere; }
+.page-health .card { margin-bottom: 18px; }

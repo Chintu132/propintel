@@ -1,0 +1,19 @@
+{
+ "checks": [
+  {
+   "check": "Ticket triage, 200 test tickets",
+   "result": "56 of 56 emergencies marked urgent, 48 false alarms, category F1 0.79",
+   "command": "python -m eval.triage_eval"
+  },
+  {
+   "check": "Golden questions, scripted model (40)",
+   "result": "Checked by the tests in every pull request. This tests the tools and the checks, not a real model.",
+   "command": "python -m pytest tests/test_golden.py"
+  },
+  {
+   "check": "Golden questions, real model",
+   "result": "Not run",
+   "command": "python -m eval.run_live"
+  }
+ ]
+}

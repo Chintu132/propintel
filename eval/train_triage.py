@@ -3,7 +3,7 @@
     python -m pip install scikit-learn==1.10.0   # Python 3.12 or newer
     python -m eval.train_triage
 
-It learns from the synthetic training tickets only. The two thresholds are chosen on eval/triage/dev_set.jsonl.
+It learns from the synthetic tickets in data/ only. The two thresholds are chosen on eval/triage/dev_set.jsonl.
 The frozen test set is never read here.
 """
 import base64
@@ -18,10 +18,11 @@ from sklearn.metrics import f1_score
 from sklearn.model_selection import GroupKFold
 
 from app import triage
-from data.tickets import PHRASES, tickets
+from data.tickets import PHRASES, handwritten, tickets
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURES = 6000
+HANDWRITTEN_WEIGHT = 4  # natural wording counts for more than the generated phrases
 PENALTY = 1 / 30
 REVIEW_ACCURACY = 0.95  # tickets sorted without a person should be right at least this often on the dev set
 
@@ -29,6 +30,7 @@ REVIEW_ACCURACY = 0.95  # tickets sorted without a person should be right at lea
 def examples():
     """Generated tickets, plus the topic definitions and keywords, so that wording outside the phrases counts too."""
     rows = [(triage.redact(t["text"]), t["topic"], t["phrase"]) for t in tickets()]
+    rows += [(triage.redact(text), topic, text) for text, topic in handwritten()] * HANDWRITTEN_WEIGHT
     for category in triage.taxonomy()["categories"]:
         for topic in category["topics"]:
             rows += [(text, topic["id"], topic["id"]) for text in [topic["definition"], *topic["keywords"]]]
@@ -68,7 +70,7 @@ def choose_thresholds():
             break
         urgent = limit
     review = 0.95
-    for limit in [x / 100 for x in range(95, 19, -5)]:
+    for limit in [x / 100 for x in range(95, 49, -5)]:  # never below 50%: a coin flip is for a person
         kept = [(t, v) for t, v in views if v[2] >= limit and v[1] != "unclear" and sum(v[3].values()) < urgent]
         if kept and sum(t["category"] == v[0] for t, v in kept) / len(kept) < REVIEW_ACCURACY:
             break

@@ -5,8 +5,8 @@ written by someone who had not seen them, and tests check that the two share no 
 """
 from datetime import timedelta
 from functools import lru_cache
-import hashlib
 import json
+from pathlib import Path
 import random
 
 from data.generate import HORIZON, PROPERTIES, SIM_START
@@ -24,9 +24,9 @@ PHRASES = {
 "alarm_maintenance": "smoke detector is chirping every minute|the smoke alarm needs a new battery|detector in the {room} beeps once in a while|my smoke detector is missing from the ceiling|please replace the battery in the hallway alarm, I can't reach it|low battery chirp from the detector all night|the co detector is past its expiry date",
 "injury_hazard": "the stair railing is loose and someone will fall|a step on the back stairs is broken|there is ice all over the walkway|I tripped on the lifted sidewalk {when}|broken glass by the playground|a big branch is hanging over the path|the balcony railing wobbles when you lean on it|a nail is sticking out of the deck boards",
 "flooding": "water is pouring through my {room} ceiling|a pipe burst and the {room} is flooding|there is water everywhere and it keeps coming|sewage is backing up into the bathtub|the water heater burst and the floor is under water|toilet is overflowing and will not stop|water is gushing from under the sink|my carpet is soaked and water is still coming in from the wall|raw sewage is coming up from the shower drain",
-"leak": "the {room} faucet drips all day|small leak under the sink, I put a bucket there|the shower head leaks when it is off|there is a slow drip from the pipe under the {room} sink|a little water around the base of the faucet|damp spot under the sink from a leaking pipe|the outdoor spigot is dripping",
+"leak": "the {room} faucet drips all day|small leak under the sink, I put a bucket there|the shower head leaks when it is off|a little water around the base of the faucet|damp spot under the sink from a leaking pipe|the outdoor spigot is dripping",
 "clogged_drain": "the {room} sink is clogged|bathtub drains really slowly|shower drain is backed up with hair|kitchen sink won't drain|the drain gurgles and the water sits there|standing water in the tub after every shower|plunged the sink and it's still blocked",
-"toilet": "the toilet keeps running|toilet won't flush|the toilet is clogged and I only have one|the toilet handle broke|toilet rocks when you sit on it|toilet tank never fills up|the seat on the toilet is cracked",
+"toilet": "the toilet keeps running|toilet won't flush|the toilet is clogged and I only have one|the toilet handle broke|toilet tank never fills up|the seat on the toilet is cracked",
 "no_hot_water": "no hot water since {when}|the water only gets lukewarm|hot water runs out after five minutes|I have been taking cold showers all week|water heater isn't heating|the {room} tap has no hot water",
 "water_pressure": "the water pressure in the shower is very low|there is no water at all in my unit|only a trickle comes out of the {room} tap|water has been shut off and nobody told us|pressure drops whenever someone else uses water|kitchen faucet barely runs",
 "electrical_danger": "the outlet in the {room} is sparking|I got a shock from the light switch|the outlet is hot and has burn marks|there are exposed wires hanging from the ceiling|the breaker panel is buzzing and smells burnt|water is dripping onto the electrical panel|I saw sparks when I plugged in the toaster|the wall plug melted and turned black|got zapped touching the {room} switch",
@@ -36,11 +36,11 @@ PHRASES = {
 "no_heat": "we have no heat|the heat is not working and it is freezing in here|heater stopped {when} and the apartment is 52 degrees|the furnace won't turn on|heating blows cold air and my kids are cold|radiators are stone cold|my heat has been out since {when}|no heating and it's snowing",
 "no_cooling": "the AC is not cooling|air conditioner blows warm air|it's 85 degrees inside and the ac runs all day|the air conditioning quit {when}|AC won't turn on|cool air isn't reaching the {room}|the ac unit is frozen over and not cooling",
 "thermostat": "the thermostat screen is blank|thermostat shows the wrong temperature|the thermostat won't let me change the setting|thermostat needs batteries I think|the temperature on the wall unit jumps around|the smart thermostat lost wifi",
-"hvac_noise_or_smell": "the vent in the {room} rattles|the ac makes a grinding noise|musty smell when the fan runs|please change my air filter|the unit outside is very loud|the air handler drips a little|the furnace bangs when it starts but it heats fine",
+"hvac_noise_or_smell": "the vent in the {room} rattles|the ac makes a grinding noise|musty smell when the fan runs|the unit outside is very loud|the air handler drips a little|the furnace bangs when it starts but it heats fine",
 "refrigerator": "the fridge is not cold|my refrigerator stopped working and food is going bad|freezer is full of ice|the ice maker is broken|fridge makes a loud buzzing sound|refrigerator door seal is torn|the fridge light is out and it leaks water inside",
 "oven_or_stove": "the oven won't heat up|one burner on the stove doesn't work|the microwave stopped heating|oven temperature is way off|stove knob came off|oven door won't close|the microwave turntable is broken",
 "dishwasher": "the dishwasher doesn't drain|dishwasher leaves dishes dirty|the dishwasher won't start|dishwasher door latch is broken|dishwasher smells and has old water in it|soap door on the dishwasher won't open",
-"washer_dryer": "the washer won't spin|dryer takes three cycles to dry|the washing machine shakes across the floor|laundry room machine took my money|dryer doesn't get hot|two washers in the laundry room are out of order|the washer is stuck on rinse",
+"washer_dryer": "the washer won't spin|dryer takes three cycles to dry|the washing machine shakes across the floor|laundry room machine took my money|dryer doesn't get hot|the washer is stuck on rinse",
 "garbage_disposal": "garbage disposal is jammed|the disposal just hums|a spoon fell in the disposal and it stopped|disposal won't turn on|kitchen disposal makes a horrible noise|disposal stinks and is stuck",
 "lockout_vulnerable": "I'm locked out and my baby is inside|locked out and my insulin is in the apartment|my toddler locked me out of the unit|I am locked out with my newborn and it's cold|my mother has dementia and is locked in alone|locked out and my oxygen machine is inside|my 4 year old is alone inside and the door locked behind me|locked out and I need my heart medication",
 "lockout": "I locked myself out|I'm locked out, can someone let me in|locked out of my apartment, keys are on the counter|door shut behind me and I don't have my key|need a lockout service tonight|I forgot my keys and can't get in",
@@ -60,12 +60,12 @@ PHRASES = {
 "payment_plan": "I lost my job and can't pay all the rent|can I pay half now and half on the 15th|I need a few more days to pay rent|can we set up a payment plan|my hours were cut and I will be short this month|is there any rental assistance|I had a hospital bill and need more time for the rent",
 "balance_question": "how much do I owe right now|can you send me my ledger|what is my current balance|please explain the balance on my account|I need a receipt for my last payment|does my balance include utilities|can I get a statement for the year",
 "deposit": "when do I get my deposit back|why was money taken out of my security deposit|how much was my deposit|I moved out and haven't received my deposit refund|I disagree with the deposit deductions|can my deposit cover the last month",
-"renewal": "when will I get my renewal offer|the rent increase on my renewal is too high|I want to renew for six months|can I renew month to month|I would like to sign my renewal|what is the new rent if I stay another year",
-"move_out": "I am giving my 60 day notice|we are moving out at the end of the lease|what do I need to clean before I move out|how much notice do I have to give|I want to schedule my move-out inspection|where do I return the keys when I leave",
+"renewal": "when will I get my renewal offer|the rent increase on my renewal is too high|can I renew month to month|I would like to sign my renewal|what is the new rent if I stay another year",
+"move_out": "I am giving my 60 day notice|we are moving out at the end of the lease|what do I need to clean before I move out|how much notice do I have to give|I want to schedule my move-out inspection",
 "break_lease": "I need to break my lease early|got a job in another city, how do I end my lease now|what does it cost to leave before the lease is up|can I sublet my apartment|someone else wants to take over my lease|I bought a house and want out of the lease",
 "transfer": "can I move to a two bedroom in the same building|I would like to transfer to another unit|is there a ground floor apartment I can switch to|do you have a bigger place for us|can I transfer to your other property|we need an extra bedroom, can we swap units",
-"occupants": "I want to add my girlfriend to the lease|my roommate is moving out, please take him off the lease|can my brother move in with me|how do I add an occupant|my cosigner needs to be removed|I'm getting a new roommate next month",
-"lease_documents": "can I have a copy of my lease|I need a proof of residence letter|where do I upload my renters insurance|please send a rental verification to my bank|I need a landlord letter for the school|my insurance policy was renewed, here is the paper",
+"occupants": "I want to add my girlfriend to the lease|can my brother move in with me|how do I add an occupant|my cosigner needs to be removed|I'm getting a new roommate next month",
+"lease_documents": "can I have a copy of my lease|I need a proof of residence letter|please send a rental verification to my bank|I need a landlord letter for the school|my insurance policy was renewed, here is the paper",
 "noise": "my upstairs neighbor stomps all night|loud music from the unit next door|party until 3 am again|a dog barks all day in the next apartment|construction noise starts at 6 am|people yelling in the hallway every night|bass is shaking my walls",
 "neighbor_dispute": "my neighbor keeps leaving nasty notes|cigarette smoke comes in from next door|the person downstairs yells at my kids|my neighbor blocks the walkway with his stuff|weed smell from the apartment below|the neighbor hangs laundry on my balcony rail|someone on my floor breaks the smoking rule",
 "pets": "can I get a second cat|how much is the pet fee|people don't pick up after their dogs|I want to register my new puppy|is there a weight limit for dogs|my emotional support dog needs paperwork|dog waste all over the lawn",
@@ -137,6 +137,12 @@ def tickets():
     return rows
 
 
-def fingerprint(rows):
-    text = json.dumps(rows, default=str, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+def handwritten():
+    """Tickets written one by one, in many voices, for training only. Their authors never saw the test set."""
+    here = Path(__file__).parent
+    return [(t["text"], t["topic"]) for name in ("tickets_a.jsonl", "tickets_b.jsonl")
+            for t in map(json.loads, (here / name).read_text(encoding="utf-8").splitlines())]
+
+
+def training_texts():
+    return [(t["text"], t["topic"]) for t in tickets()] + handwritten()

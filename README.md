@@ -60,6 +60,8 @@ The dashboard, the report and the AI analyst all read through the same analytics
 
 A separate [lakehouse demo](docs/lakehouse.md) loads the same portfolio from three invented property systems and a CRM into Bronze, Silver and Gold tables with PySpark and Delta Lake, and checks the result against PostgreSQL. Its Databricks version has not been run.
 
+The Triage page sorts 3,000 synthetic resident tickets. Fixed safety rules mark possible emergencies as urgent, a small trained model picks the category, and anything unsure goes to a person. The [triage report](eval/reports/triage.md) has the results, false alarms included.
+
 ## API
 
 | Endpoint | Purpose |

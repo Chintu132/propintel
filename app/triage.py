@@ -47,11 +47,20 @@ _ABSENT = re.compile(
 
 _DANGER = {
     "gas": [
+        r"\bsul(?:f|ph)ur\b|\bhiss\w*\b.{0,20}\b(?:stink|smell)|\bgas station pump\b|\bsmell\w* like when you open (?:the )?(?:cooker|stove)",
+        r"\b(?:hiss\w*|sss\w*|whistl\w*|blowing|breathing)\b.{0,80}\b(?:knobs?|burner|cooker|cylinder|tank|valve|hose|pipe|meter|stove)|\b(?:knobs?|burner|cooker|cylinder|tank|valve|hose|pipe|meter|stove|shutoff)\b.{0,90}\b(?:hiss\w*|sss\w*|whistl\w*|blowing|breathing)",
+        r"\b(?:smell\w*|stink\w*|odou?r|reeks?|stench)\b.{0,60}\b(?:eggy|sulphurous|sulfurous|skunk|mercaptan|matches|cabbage|farts?)\b|\b(?:eggy|sulphurous|sulfurous|mercaptan)\b",
+        r"\b(?:smell|odou?r|stink)\b.{0,15}\b(?:they|you)\b.{0,12}\b(?:add|put|warn)\b|\bno (?:flame|fire)\b.{0,40}\bsmell|\bsmell\w*\b.{0,60}\bno (?:flame|fire)\b",
+        r"\bpilot\b.{0,40}\bout\b.{0,60}\bsmell",
         r"\b(?:smell\w*|stink\w*|stench|odou?r|reek\w*|whiff|scent)\b.{0,40}\b(?:gas|propane|rotten|sul(?:f|ph)ur|eggs?)\b",
         r"\b(?:gas|propane|rotten|sul(?:f|ph)ur|eggy)\b.{0,25}\b(?:smell\w*|stink\w*|stench|odou?r|reek\w*|leak\w*)",
         r"\bhiss\w*\b.{0,60}\b(?:stove|range|oven|gas|pipe|line|meter|furnace)|\b(?:stove|range|oven|gas|meter)\b.{0,60}\bhiss",
         r"\b(?:stuff|thing|chemical|smell)\b.{0,20}\b(?:they|that'?s) (?:add|put)\w*\b.{0,30}\b(?:gas|tell|warn|know)"],
     "fire": [
+        r"\b(?:black|grey|gray|white|dark|tall) (?:\w+ )?(?:clouds?|column|haze|stuff|plume)\b|\b(?:embers?|ash(?:es)?)\b.{0,25}\b(?:dropping|falling|landing|floating|on my)|\bcampfire\b",
+        r"\b(?:orange|red)\b.{0,12}\b(?:glow\w*|light|ribbons?)\b|\bglowing\b(?! review)|\bblazing\b|\b(?:it|pan|oil|grease|curtain\w*|bin|bed\w*) caught\b(?! (?:on|in|a|my))|\b(?:lit up|puffing|smok(?:ing|in))\b",
+        r"\b(?:foggy|hazy)\b.{0,40}\b(?:tast\w*|smell\w*|ceiling|room|hall\w*)|\b(?:room|hall\w*|ceiling|kitchen)\b.{0,25}\b(?:foggy|hazy)|\bset\b.{0,30}\b(?:going|alight)\b|\b(?:cabinet|wall|roof|curtain)s?\b.{0,20}\bgoing up\b",
+        r"\bpaint is bubbling\b|\b(?:battery|tv|toaster|charger)\b.{0,40}\b(?:melted|popp\w*|exploded)",
         r"\b(?:on fire|in flames|flames?|flaming|ablaze|caught fire|catch(?:ing)? fire|smou?lder\w*)\b",
         r"^\W*fire\b|\bthere(?:'s| is) (?:a )?(?:small |big |huge )?fire\b|\bfire (?:in|on|at|behind|under) (?:the|my|our)\b",
         r"\b(?:smoke|smoking|smokin|smoky|haze)\b.{0,50}\b(?:coming|comming|pouring|filling|filled|billow\w*|rolling|full|thick|from|out of|everywhere)",
@@ -59,11 +68,20 @@ _DANGER = {
         r"\bblack (?:stuff|cloud)\b.{0,40}\b(?:rolling|pouring|coming|window)",
         r"\bsmell\w*\b.{0,25}\b(?:burning|burnt|smoke|melting)\b|\bburning (?:smell|plastic|rubber)\b|\bmelting plastic\b|\bglowing\b.{0,20}\b(?:orange|red)"],
     "carbon_monoxide": [
-        r"\b(?:carbon monoxide|co2?|monoxide)\b.{0,60}\b(?:going off|sound\w*|beep\w*|alarm\w*|scream\w*|ppm|reads?|reading|won'?t stop|danger|showing|loud)\b",
+        r"\b(?:alarm|detector|machine|thing)\b.{0,40}\b(?:not|isn'?t)\b.{0,12}\bsmoke\b.{0,60}\b(?:one|went off|going|sound\w*|beep\w*)|\bevacuate\b|\bfresh air\b",
+        r"\b(?:headaches?|head(?:s)? (?:hurt\w*|pound\w*)|pounding head|dizzy|nause\w*|throwing up|threw up|vomit\w*|feel(?:ing)? drunk|drunk|wobbl\w*|won'?t wake|hard to wake|blurry|legs feel)\b.{0,220}\b(?:all of us|both|too|me also|says the same|everyone|furnace|heater|fireplace|oven|stove|grill|generator|garage|car|fumes|detector|alarm|outside|street)\b",
+        r"\b(?:furnace|heater|fireplace|oven|garage|car|fumes|generator)\b.{0,220}\b(?:headaches?|head hurt\w*|pounding|dizzy|nause\w*|threw up|throwing up|drunk|wobbl\w*|won'?t wake|blurry)\b",
+        r"\b(?:car|exhaust|engine) fumes\b|\b(?:birds?|parakeets?|canary|pets?)\b.{0,20}\bdead\b",
+        r"\b(?:carbon monoxide|co2?|monoxide)\b.{0,60}\b(?:going off|sound\w*|beep\w*|alarm\w*|scream\w*|ppm|reads?|reading|won'?t stop|danger|showing|loud|started|not stop)\b",
         r"\b\d{2,3} ?ppm\b", r"\b(?:4|four) (?:loud |short |quick )?beeps\b",
         r"\b(?:headaches?|dizzy|dizy|nause\w*|light-?headed|throwing up|vomit\w*|faint\w*|sick|sleepy|woozy)\b.{0,160}\b(?:furnace|heater|heat|boiler|exhaust|fumes|alarm|garage|outside|step out|go out|leave)\b",
         r"\b(?:furnace|heater|heat|boiler|exhaust|fumes|generator|grill)\b.{0,160}\b(?:headaches?|dizzy|dizy|nause\w*|light-?headed|throwing up|vomit\w*|faint\w*|woozy|sick)\b"],
     "flooding": [
+        r"\b(?:ankle|knee|shin)[ -]?deep\b|\bwaterfall\b|\b(?:a|proper) river\b|\bsquelch\w*|\bfloat(?:ed|ing) past\b|\b(?:foot|feet|inches) of\b.{0,20}\b(?:water|murky|sewage|sludge)|\bdrench\w*",
+        r"\b(?:hose|line|pipe|connector|valve|unit)\b.{0,35}\b(?:let go|came apart|come apart|separated|blew|blown|came off|has a hole|have hole|split)\b|\bspray(?:s|ing)\b.{0,25}\b(?:kitchen|bathroom|floor|room|everything|water)",
+        r"\bwater\b.{0,60}\b(?:does not stop|won'?t stop|not stopp\w*|running into|reached|spreading|much water)|\b(?:come|comes|coming)\b.{0,20}\b(?:much|lots of|so much) water\b",
+        r"\b(?:stream|pool|puddle)\b.{0,30}\b(?:running|spreading|growing|under)\b|\blike a tap\b|\b(?:pots?|buckets?|pans?)\b.{0,30}\b(?:overflow\w*|is full|are full)",
+        r"\bceiling\b.{0,50}\b(?:belly|balloon|bulg\w*|sagging)\b|\b(?:bulge|belly)\b.{0,30}\bceiling|\bcomes? up\b.{0,30}\b(?:sink|tub|shower|toilet|drain)|\brising\b(?=.{0,40}\b(?:door|floor|hour|fast|now))",
         r"\bwater\b.{0,50}\b(?:pouring|gushing|streaming|rushing|spraying|shooting|everywhere|ankle\w*|rising|coming (?:up|through|down|in|from|out)|comming|running down|raining)",
         r"\b(?:pouring|gushing|streaming|rushing|spraying|shooting|raining)\b.{0,40}\b(?:water|ceiling|floor|pipe|wall|light)",
         r"\b(?:pipe|hose|tank|heater|line|valve)\b.{0,25}\b(?:burst|bursted|busted|exploded|popped off|snapped|broke off)",
@@ -74,6 +92,9 @@ _DANGER = {
         r"\b(?:carpet|floor|room|kitchen|hallway|bathroom)\b.{0,25}\b(?:a lake|a pool|a pond|under ?water|an? inch\w*|inches of)|\binch(?:es)? of water\b|\bstanding in water\b",
         r"\b(?:supply line|water)\b.{0,20}\bwon'?t (?:quit|stop|shut|turn off)"],
     "electrical_danger": [
+        r"\b(?:crackl\w*|snapping noise|blue flash\w*|flash\w* blue|bright dots|spitting)\b|\bbang and a flash\b|\bcopper (?:ends?|wires?|bits?)\b|\b(?:cable|power line|wire)\b.{0,20}\b(?:down|lying|humming)\b",
+        r"\b(?:buzz|tingl\w*|pins and needles|numb|zap\w*|bit me|jolt)\b.{0,90}\b(?:arm|hand|fingers?|touch\w*|metal|handle|tap|switch)|\b(?:touch\w*|metal|handle|switch|machine)\b.{0,90}\b(?:buzz up|tingl\w*|pins and needles|numb|zapped|bit me|jolt)",
+        r"\b(?:power strip|extension cord|fuse ?(?:board|box)|breaker box)\b.{0,60}\b(?:puddle|water|wet|buzz\w*|warm|hot|hum\w*)|\bhot plastic\b",
         r"\bspark\w*|\bscorch\w*|\barcing\b|\belectrocut\w*",
         r"\b(?:zap\w*|shock(?:ed|s|ing)?|jolt\w*|tingl\w*)\b.{0,60}\b(?:touch\w*|switch|outlet|socket|plug\w*|handle|fridge|stove|washer|tap|faucet|shower|lamp|panel|when)",
         r"\b(?:touch\w*|switch|outlet|socket|plug\w*|handle|fridge|washer|tap|faucet|shower|lamp|panel)\b.{0,60}\b(?:zap\w*|shock(?:ed|s)|a shock|jolt\w*|tingl\w*)",
@@ -81,22 +102,29 @@ _DANGER = {
         r"\b(?:outlet|socket|plug|switch\w*|breaker|panel|cover|plate|wall)\b.{0,50}\b(?:hot|warm|melt\w*|burn(?:t|ed|ing)?|buzz\w*|crackl\w*|frying|sizzl\w*|brown|black|smok\w*)\b",
         r"\b(?:water|rain|leak\w*|drip\w*|wet)\b.{0,50}\b(?:panel|breaker|outlet|socket|fuse ?box|light fixture|electric\w*)|\b(?:panel|breaker box|outlet|socket|fuse ?box|light fixture)\b.{0,50}\b(?:water|dripping|wet|soaked)"],
     "no_heat": [
+        r"\b(?:heating|heat|heater|furnace|boiler)\b.{0,60}\b(?:never (?:starts|kicks)|ceased|silent|no work|went off|dark|sleeping|nothing happens)\b|\bbaseboards?\b.{0,25}\b(?:dead|cold|off)|\bnever kicks on\b",
+        r"\b(?:nothing warm|no warmth|no warm air|only (?:blows?|blowing) cold|blows? (?:only )?cold air on the heat\w*|icebox|ice box|snowsuit|mittens|ice on the inside)\b|\b(?:coat|hoodies?|blankets?|gloves)\b.{0,30}\b(?:indoors|inside|to sleep|in bed|on my couch)",
+        r"\bvents?\b.{0,25}\b(?:only )?blow\w*\b.{0,12}\bcold\b|\b(?:it'?s|its|down to|is) (?:[45]\d)\b(?! ?(?:dollars|percent|%|min|days|units|years))|\b(?:house|apartment|rooms?|place)\b.{0,20}\b(?:very cold|so cold|cold like|freezing)\b",
         r"\b(?:no|without|zero|lost|lose)\b (?:any |our |the |my )?(?:heat|heating)\b(?! ?(?:lamp|stroke))",
         r"\b(?:heat|heater|heating|furnace|boiler|radiat\w+)\b.{0,40}\b(?:out|dead|died|broken|broke|not work\w*|isn'?t work\w*|doesn'?t work|stopped|quit|won'?t|not (?:turning|coming|kicking|producing)|cold|gone|down|off again|nothing)\b",
         r"\b(?:freez\w*|see my breath|see our breath|frozen|shiver\w*|turning blue|hypotherm\w*)\b",
         r"\b(?:3|4|5)\d ?(?:degrees|deg|f\b|°)", r"\bthermostat\b.{0,30}\b(?:says|reads|shows|at)\b.{0,10}\b(?:4|5)\d\b"],
 }
-_OUT = (r"\b(?:lock\w* (?:me |us |myself |him |her |ourselves )?out|can'?t get (?:back )?in(?:side)?\b|stuck outside|shut behind|"
-        r"locked behind|latched|locked (?:myself|me)|lock\w* (?:him|her|them)self in|locked in)")
+_OUT = (r"\b(?:lock\w* (?:me |us |them |myself |him |her |ourselves )?out|can'?t get (?:back )?in(?:side)?\b|stuck outside|shut behind|"
+        r"locked behind|latched|shut out|without (?:my |the |any )?keys?|no keys?\b|keys? (?:is |are |was |were )?(?:inside|indoors|on the|on table|at my|in there)|forg[eo]t (?:my )?keys?|"
+        r"outside my (?:own )?(?:door|unit|apartment|place)|door (?:swung |has |having )?(?:clos\w*|shut)|door won'?t open|bolted the door|flipped the (?:deadbolt|lock)|lock'?s jammed|"
+        r"other side of (?:this |the |a |my )?(?:locked )?door|can'?t (?:open it|get to my)|knob came off|locked from (?:the )?inside|outside our building|let us in|let me in|won'?t take my code|"
+        r"locked (?:myself|me)|lock\w* (?:him|her|them)self in|locked in)")
 _AT_RISK = (r"\b(?:bab(?:y|ys|ies)|infant|newborn|toddler|child|children|kids?|son|daughter|grand(?:son|daughter|ma|pa|mother|father)|"
             r"\d+ ?(?:yr|year|month)s?[ -]?olds?|insulin|inhaler|medic\w*|meds|pills?|epi-?pen|oxygen|dialysis|diabet\w*|"
             r"seizure\w*|asthma|wheez\w*|heart|dementia|alzheimer\w*|pregnant|wheelchair|crib|elderly|nebuli[sz]er|dog|cat|puppy|kitten|"
-            r"stove (?:is )?on|simmering)\b")
+            r"simmering|(?:pot|pan|iron|stove|oven|cooker|burner|bath)\b.{0,30}\b(?:on|running|hob|stove|inside)|cook(?:ing)? (?:rice|dinner|food)|cramps|deaf|disab\w*|tablets?|feeding|carer|mother|mom|father|dad|grandpa|grandma|"
+            r"(?:two|three|four|five|six|seven|eight|nine|ten)[ -]years?[ -]old|eighty|ninety|had a fall)\b")
 _NOBODY = re.compile(r"\b(?:no|without|not any) (?:kids?|children|pets?|child|baby|meds|medic\w*)(?:(?:,? or |, | and )(?:kids?|children|pets?|meds|medic\w*))*")
 # The problem is over, or was never real. Kept short on purpose: when in doubt the ticket stays urgent.
 _OVER = re.compile(
     r"\b(?:came back on|has been (?:fixed|repaired|cleared)|(?:all|was|were|been|got) (?:repaired|fixed|resolved)|cleared it|no smell since|"
-    r"all aired out|hypothetical\w*|if i ever|fire (?:pits?|damage|drills?|extinguishers?|escape|sale|sticks?)|gas (?:bills?|station))\b")
+    r"all aired out|hypothetical\w*|if i ever|last (?:month|spring|summer|winter|year)(?:'s)?\b.{0,30}\b(?:gas|fire|flood|leak)|(?:previous|last) tenant\S*|fire (?:pits?|damage|drills?|extinguishers?|escape|sale|sticks?)|gas bills?)\b")
 
 _COMPILED = {kind: [re.compile(p) for p in patterns] for kind, patterns in _DANGER.items()}
 _OUT, _AT_RISK = re.compile(_OUT), re.compile(_AT_RISK)
@@ -106,13 +134,18 @@ HAZARD_LABEL = {"gas": "gas", "fire": "fire or smoke", "carbon_monoxide": "carbo
                 "electrical_danger": "electrical danger", "no_heat": "no heat", "lockout_vulnerable": "lockout with someone at risk"}
 
 
+_FRIDGE = re.compile(r"\b(?:fridge|refrigerator|freezer|milk|lettuce|vegetables?|drinks|ice maker)\b")
+_HEATING = re.compile(r"\b(?:heat|heater|heating|furnace|boiler)\b")
+
+
 def hazards(text):
     """Emergency kinds found by the fixed rules, most serious first. Sentences are checked one by one and in pairs."""
     text = re.sub(r"\s+", " ", text.lower().replace("’", "'"))
     text = _ABSENT.sub(" ", text)
     parts = [p for p in re.split(r"(?<=[.!?])\s+|\n", text) if p.strip()]
     windows = [p for p in parts if not _OVER.search(p)]
-    found = [kind for kind, patterns in _COMPILED.items() if any(p.search(w) for w in windows for p in patterns)]
+    found = [kind for kind, patterns in _COMPILED.items() if any(
+        p.search(w) for w in windows for p in patterns if not (kind == "no_heat" and _FRIDGE.search(w) and not _HEATING.search(w)))]
     # People often say "still sick" and "furnace" in different sentences, so carbon monoxide looks at the whole text.
     if "carbon_monoxide" not in found and any(p.search(" ".join(windows)) for p in _COMPILED["carbon_monoxide"]):
         found.append("carbon_monoxide")

@@ -204,3 +204,17 @@ def test_mobile_has_no_sideways_scroll(browser, base_url):
         page.wait_for_timeout(500)
         assert page.evaluate("document.documentElement.scrollWidth") <= 376
     context.close()
+
+
+def test_triage_page_and_try_box(page, base_url):
+    page.goto(f"{base_url}/#/triage")
+    page.wait_for_selector("#urgent-card .flag-card")
+    page.wait_for_selector("#category-card table")
+    page.fill("#try-card textarea", "water is pouring through my ceiling <b>now</b>")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#try-card .flag-card.high")
+    assert "Safety rule: flooding" in page.inner_text("#try-card")
+    assert page.problems == []
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

@@ -25,3 +25,17 @@
 | make_ready_detail | One make-ready job with unit number and type |
 
 Currency is US dollars. Nothing is known after 2026-06-30: later notices and renewals are not present.
+
+## Resident tickets (`ops`)
+
+`ops.ticket` holds 3,000 synthetic resident messages and how each was sorted. Emails and phone numbers are taken out before a ticket is stored. The read-only role sees it through the view `ops.triaged_tickets`.
+
+| Column | Meaning |
+| --- | --- |
+| `ticket_id`, `property_id`, `opened_on`, `month_end` | Which community the ticket belongs to and when it was opened |
+| `text` | The message, with contact details replaced |
+| `category`, `topic` | One of 10 categories and 56 topics, defined in `app/taxonomy.json` |
+| `queue` | `urgent` (a person now), `review` (a person decides) or `sorted` |
+| `decided_by`, `confidence`, `reason` | A safety rule, the trained model or the LLM, how sure it was, and why |
+
+The demo inbox is sorted by the rules and the trained model only. Results on a frozen test set are in [the triage report](../eval/reports/triage.md).

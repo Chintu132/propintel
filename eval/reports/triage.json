@@ -1,0 +1,26 @@
+{
+ "test_set_sha256": "acb36cfd75ce3cd58336313172422f00ae779056c3e6c65fc95c863ad921b27b",
+ "results": {
+  "rules": {
+   "macro_f1": 0.43570687092132,
+   "emergencies": 56,
+   "emergencies_urgent": 48,
+   "false_alarms": 8,
+   "review": 47
+  },
+  "model": {
+   "macro_f1": 0.8230289880015282,
+   "emergencies": 56,
+   "emergencies_urgent": 56,
+   "false_alarms": 45,
+   "review": 27
+  },
+  "app": {
+   "macro_f1": 0.7853752479299718,
+   "emergencies": 56,
+   "emergencies_urgent": 56,
+   "false_alarms": 48,
+   "review": 25
+  }
+ }
+}

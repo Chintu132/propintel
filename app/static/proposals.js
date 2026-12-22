@@ -1,5 +1,5 @@
 // Proposed actions: drafts from the analyst or from a person, and the approve and reject buttons.
-import { h, api, post, monthLabel } from "./util.js";
+import { h, fresh, post, monthLabel } from "./util.js";
 
 const STATUS = { proposed: "Waiting for a decision", approved: "Approved", rejected: "Rejected" };
 export const RECORD_ONLY = "Approving only records your decision here. Nothing outside PropIntel changes.";
@@ -46,7 +46,7 @@ export function proposeButton(action, propertyId, month, list) {
 /** Everything proposed in this session, newest first. */
 export async function myProposals(target) {
   let rows = [];
-  try { rows = (await api("proposals")).rows; } catch { return; }
+  try { rows = (await fresh("proposals")).rows; } catch { return; }
   if (rows.length) target.replaceChildren(h("h2", { text: "Your proposed actions" }), ...rows.map(proposalCard));
   target.hidden = !rows.length;
 }

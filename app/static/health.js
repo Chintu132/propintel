@@ -1,5 +1,5 @@
 // AI Health tab: how fast, how costly and how reliable the AI analyst has been. No question text is shown.
-import { h, api, whole } from "./util.js";
+import { h, fresh, whole } from "./util.js";
 import { card, plainTable } from "./components.js";
 import { section } from "./portfolio.js";
 
@@ -12,7 +12,7 @@ export function render(root) {
   const box = h("div", {});
   root.append(h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "AI Health" }),
     h("p", { class: "muted", text: "Speed, cost and reliability of the AI analyst. Only counts and timings are kept here, never what a visitor asked." }))), box);
-  section(box, () => api("ai-health"), (target, data) => {
+  section(box, () => fresh("ai-health"), (target, data) => {
     target.append(
       h("div", { class: "kpi-grid" },
         tile("Questions", data.questions, `last ${data.days} days`),

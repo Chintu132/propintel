@@ -98,6 +98,7 @@ export class ApiError extends Error {}
 
 const cache = new Map();
 
+/** Monthly data. It never changes while the page is open, so each answer is kept. */
 export async function api(path, params = {}) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -129,6 +130,11 @@ async function request(url, options) {
       : `The request failed (${response.status}).`));
   }
   return body;
+}
+
+/** Data that changes while the page is open, such as proposals and AI spending. Always asks the server. */
+export function fresh(path) {
+  return request(`/api/${path}`, { cache: "no-store" });
 }
 
 export async function post(path, payload) {

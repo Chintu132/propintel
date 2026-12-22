@@ -121,12 +121,14 @@ def outcomes(log, entity, orphans=None):
 
 
 def quarantine(results, good_versions):
-    """Rows held back, with their reasons. 'corrected' means a later good version of the same key arrived."""
+    """Rows held back, with their reasons. 'corrected' means a later good version of the same record arrived.
+
+    Different entities can use the same key, so the entity is compared too."""
     held = results.where(F.col("outcome").isin("quarantined", "orphan"))
-    fixed = (good_versions.join(F.broadcast(held.select("key").distinct()), "key", "left_semi")
-             .groupBy("key").agg(F.max("seq").alias("_good")))
+    fixed = (good_versions.join(F.broadcast(held.select("raw_entity", "key").distinct()), ["raw_entity", "key"], "left_semi")
+             .groupBy("raw_entity", "key").agg(F.max("seq").alias("_good")))
     status = F.when((F.col("outcome") == "quarantined") & (F.col("_good") > F.col("seq")), "corrected").otherwise("open")
-    return held.join(fixed, "key", "left").withColumn("status", status).select(
+    return held.join(fixed, ["raw_entity", "key"], "left").withColumn("status", status).select(
         "record_id", "source", "raw_entity", "raw_key", "seq", "outcome", "reasons", "status")
 
 

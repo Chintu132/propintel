@@ -9,6 +9,9 @@ from lakehouse.normalize import COMMON, PARENTS, SYSTEM
 from lakehouse.parse import UNREADABLE, known_fields
 
 
+TIES = ("op", "record_id")  # who wins when versions share a key and sequence number: a delete first, then the lowest id
+
+
 def good(log):
     return log.where(F.size("reasons") == 0)
 
@@ -37,7 +40,7 @@ def snapshot_deletes(log):
 
 def latest(changes):
     """The newest version of each key."""
-    order = Window.partitionBy("key").orderBy(F.col("seq").desc(), F.col("op"), F.col("record_id"))
+    order = Window.partitionBy("key").orderBy(F.col("seq").desc(), *TIES)
     return changes.withColumn("_n", F.row_number().over(order)).where("_n = 1").drop("_n")
 
 
@@ -58,7 +61,7 @@ def history(log, entity):
     one's time, so intervals never overlap. Two changes at the same moment give the first one no duration."""
     columns = list(COMMON[entity])
     versions = good(log).unionByName(snapshot_deletes(log))
-    first = Window.partitionBy("key", "seq").orderBy("op", "record_id")
+    first = Window.partitionBy("key", "seq").orderBy(*TIES)
     versions = versions.withColumn("_n", F.row_number().over(first)).where("_n = 1")
     state = F.when(F.col("op") == "delete", F.lit("deleted")).otherwise(F.sha2(F.to_json(F.struct(*columns)), 256))
     order = Window.partitionBy("key").orderBy("seq")
@@ -95,12 +98,13 @@ def outcomes(log, entity, orphans=None):
     """What happened to every record: applied, superseded, duplicate, quarantined or orphan. Nothing is left out."""
     usable = F.size("reasons") == 0
     base = log.select(*SYSTEM, content(entity).alias("_content"))
-    # The same key and sequence number with other content is a contradiction, not a repeat. The first is used.
-    first = F.first("_content").over(Window.partitionBy("key", "seq", usable).orderBy("record_id"))
+    # The same key and sequence number with other content is a contradiction, not a repeat. The one that
+    # the current table and the history use is kept, and the others are reported.
+    first = F.first("_content").over(Window.partitionBy("key", "seq", usable).orderBy(*TIES))
     base = base.withColumn("_first", first).withColumn(
         "reasons", F.when(usable & (F.col("_content") != F.col("_first")), F.array(F.lit("conflicting_version")))
         .otherwise(F.col("reasons")))
-    same = Window.partitionBy("key", "seq", usable).orderBy("record_id")
+    same = Window.partitionBy("key", "seq", usable).orderBy(*TIES)
     newest = Window.partitionBy("key", usable)
     ranked = base.withColumn("_copy", F.row_number().over(same)).withColumn("_top", F.max("seq").over(newest))
     if orphans is None:

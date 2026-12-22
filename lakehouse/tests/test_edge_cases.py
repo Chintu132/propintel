@@ -1,6 +1,9 @@
 """Awkward loads, on a tiny source with its own mapping: files in parts, contradictions, late mapping fixes."""
 from pathlib import Path
 
+from pyspark.sql import functions as F
+
+from lakehouse import silver
 from lakehouse.normalize import load_mappings
 from lakehouse.pipeline import Lakehouse
 from lakehouse.privacy import Keys
@@ -61,3 +64,42 @@ def test_awkward_loads(spark, tmp_path):
     before = lake.read("bronze/records").count()
     assert lake.bronze(landing) == 0 and lake.read("bronze/records").count() == before
     assert {r.outcome for r in lake.read("bronze/files").where("file <> 'pms_unknown'").collect()} == {"loaded"}
+
+
+def small_lake(spark, tmp_path, rows):
+    """Houses and rooms files for each version, loaded with a mapping that the test may change."""
+    mapping = load_mappings(Path(__file__).parent)["pms_delta"]
+    mapping["entities"] = {k: v for k, v in mapping["entities"].items() if k in ("houses", "rooms")}
+    for version, text in rows.items():
+        folder = tmp_path / "landing" / "pms_delta" / version
+        folder.mkdir(parents=True)
+        (folder / "houses.csv").write_text(HOUSE, encoding="utf-8")
+        (folder / "rooms.csv").write_text(ROOMS + text, encoding="utf-8")
+    lake = Lakehouse(spark, tmp_path / "out", Keys.from_env(), {"pms_delta": mapping})
+    lake.bronze(tmp_path / "landing")
+    return lake, mapping
+
+
+def test_a_mapping_change_takes_back_rows_it_makes_invalid(spark, tmp_path):
+    lake, mapping = small_lake(spark, tmp_path, {
+        "1": room(1) + room(2, beds="two") + room(3), "2": room(1, 2, beds="two", feet=710)})
+
+    def rooms(live):
+        return {r.unit_number: (r.unit_type, r.sqft) for r in live["unit"].collect()}
+
+    assert rooms(lake.silver()) == {"1": ("2BR", 710), "2": ("2BR", 700), "3": ("1BR", 700)}
+    del mapping["entities"]["rooms"]["columns"]["unit_type"]["codes"]["two"]
+    # Room 1 goes back to its last valid version and room 2, which has none, disappears.
+    assert rooms(lake.silver()) == {"1": ("1BR", 700), "3": ("1BR", 700)}
+    assert {(r.raw_key, r.seq) for r in lake.read("silver/quarantine").collect()} == {("1", 2), ("2", 1)}
+
+
+def test_a_conflict_reports_the_version_that_is_really_used(spark, tmp_path):
+    lake, _ = small_lake(spark, tmp_path, {"1": room(1)})
+    lake.silver()
+    update = lake.read("silver/log/unit").withColumn("record_id", F.lit("a"))
+    # A delete with the same key and sequence number, and a higher record id than the update.
+    log = update.unionByName(update.withColumn("record_id", F.lit("b")).withColumn("op", F.lit("delete")))
+    used = silver.latest(silver.good(log)).first().record_id
+    found = {r.record_id: (r.outcome, r.reasons) for r in silver.outcomes(log, "unit").collect()}
+    assert used == "b" and found == {"b": ("applied", []), "a": ("quarantined", ["conflicting_version"])}

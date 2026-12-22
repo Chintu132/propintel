@@ -1,0 +1,49 @@
+# crm: prospects and visits. The community is a name someone typed, so it is matched, not looked up.
+source: crm
+format: {type: csv}
+sequence: {from: saved_at, type: time}
+effective: {from: saved_at, format: "yyyy-MM-dd HH:mm:ss"}
+dates: yyyy-MM-dd
+money: dollars
+contacts: {full_name: name, email: email, phone: phone}
+community_names:
+  aspen-ridge: Aspen Ridge
+  birchwood-terrace: Birchwood Terrace
+  cedar-commons: Cedar Commons
+  fairview-heights: Fairview Heights
+  maple-station: Maple Station
+  northgate-lofts: Northgate Lofts
+  oakmont-park: Oakmont Park
+  stonebridge-crossing: Stonebridge Crossing
+  harbor-point: Harbor Point
+  lakeview-landing: Lakeview Landing
+  pier-nine-residences: Pier Nine Residences
+  shoreline-commons: Shoreline Commons
+  sandpiper-cove: Sandpiper Cove
+  the-lighthouse: The Lighthouse
+  bayfront-terrace: Bayfront Terrace
+  marina-pointe: Marina Pointe
+  willow-creek-flats: Willow Creek Flats
+  summit-view: Summit View
+  magnolia-gardens: Magnolia Gardens
+  pecan-grove: Pecan Grove
+  red-clay-village: Red Clay Village
+  sunset-meadows: Sunset Meadows
+  cypress-point: Cypress Point
+  palmetto-square: Palmetto Square
+entities:
+  prospects:
+    to: lead
+    key: [prospect_ref]
+    columns:
+      property_id: community
+      created_on: created
+      channel: channel
+      stage: {from: stage, codes: {signed: signed, lost: lost, open: open}}
+      name_token: full_name
+      email_token: email
+      phone_token: phone
+  visits:
+    to: visit
+    key: [visit_ref]
+    columns: {lead_key: prospect_ref, visited_on: visited, result: result}

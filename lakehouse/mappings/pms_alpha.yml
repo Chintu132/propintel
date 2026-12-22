@@ -1,0 +1,97 @@
+# pms_alpha: full CSV snapshots. A key that is missing from the next snapshot was removed at the source.
+source: pms_alpha
+format: {type: csv}
+sequence: {from: exported_at, type: time}
+effective: {from: exported_at, format: "yyyy-MM-dd HH:mm:ss"}
+dates: MM/dd/yyyy
+money: dollars
+contacts: {holder_name: name, holder_email: email, holder_phone: phone}
+communities:
+  S01: aspen-ridge
+  S02: fairview-heights
+  S03: oakmont-park
+  S04: lakeview-landing
+  S05: sandpiper-cove
+  S06: marina-pointe
+  S07: magnolia-gardens
+  S08: sunset-meadows
+entities:
+  sites:
+    to: property
+    key: [site_code]
+    snapshot: {}
+    columns: {property_id: site_code, name: site_name, region_id: area, property_class: grade, year_built: built, units: door_count, city: town}
+  doors:
+    to: unit
+    key: [door_ref]
+    snapshot: {}
+    columns:
+      property_id: site_code
+      unit_number: door_label
+      unit_type: {from: layout, codes: {0 bed: studio, 1 bed: 1BR, 2 bed: 2BR, 3 bed: 3BR}}
+      sqft: floor_sqft
+      is_model: {from: show_home, codes: {Y: "true", N: "false"}}
+  agreements:
+    to: lease
+    key: [agreement_ref]
+    snapshot: {}
+    columns:
+      unit_key: door_ref
+      property_id: site_code
+      start_on: begins
+      end_on: finishes
+      monthly_rent: rent_amount
+      concession_total: giveaway_amount
+      lease_type: {from: kind, codes: {N: new, R: renewal}}
+      previous_lease_key: follows_ref
+      signed_on: signed
+      move_in_on: moved_in
+      notice_on: notice
+      move_out_on: moved_out
+      renewal_increase_pct: uplift_pct
+      term_months: months
+      resident_name_token: holder_name
+      resident_email_token: holder_email
+      resident_phone_token: holder_phone
+  door_nights:
+    to: unit_month
+    key: [door_ref, night]
+    snapshot: {per: night}  # each export covers one night, not all history
+    columns:
+      unit_key: door_ref
+      month_end: night
+      property_id: site_code
+      status:
+        from: state
+        codes: {LIVED: occupied, LEAVING: occupied_notice, LEAVING-TAKEN: occupied_notice_leased, EMPTY-TAKEN: vacant_leased, EMPTY-CLEAN: vacant_ready, EMPTY-DIRTY: vacant_not_ready, OFFLINE: down, SHOW: model}
+      market_rent: asking_rent
+      in_place_rent: paying_rent
+  balances:
+    to: ledger_month
+    key: [agreement_ref, night]
+    snapshot: {per: night}
+    columns:
+      lease_key: agreement_ref
+      month_end: night
+      property_id: site_code
+      charged: billed
+      collected: received
+      balance_0_30: due_30
+      balance_31_60: due_60
+      balance_61_90: due_90
+      balance_90_plus: due_older
+      former_resident: {from: left_home, codes: {Y: "true", N: "false"}}
+  turns:
+    to: make_ready
+    key: [door_ref, emptied]
+    snapshot: {}
+    columns: {unit_key: door_ref, property_id: site_code, vacated_on: emptied, ready_on: finished}
+  jobs:
+    to: work_order
+    key: [job_ref]
+    snapshot: {}
+    columns:
+      property_id: site_code
+      category: {from: trade, codes: {PLUMBING: plumbing, HVAC: hvac, ELECTRICAL: electrical, APPLIANCE: appliance, PEST: pest, LOCKSMITH: locksmith, GENERAL: general, MAKE_READY: make_ready}}
+      opened_on: opened
+      completed_on: closed

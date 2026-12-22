@@ -58,6 +58,8 @@ flowchart LR
 
 The dashboard, the report and the AI analyst all read through the same analytics layer. The analyst never writes SQL; it calls the same validated functions and every number in an answer traces back to an evidence id. A budget guard in Postgres caps live AI use, and when it is reached the rest of the app keeps working. See the [architecture notes](ARCHITECTURE.md) and the [data dictionary](docs/data-dictionary.md).
 
+A separate [lakehouse demo](docs/lakehouse.md) loads the same portfolio from three invented property systems and a CRM into Bronze, Silver and Gold tables with PySpark and Delta Lake, and checks the result against PostgreSQL. Its Databricks version has not been run.
+
 ## API
 
 | Endpoint | Purpose |

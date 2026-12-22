@@ -22,3 +22,25 @@ jobs:
       - run: python -m pytest -q
       - if: always()
         run: docker compose down -v
+
+  # Spark and Delta run only here, in their own image. The web app never needs them.
+  lakehouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [test_lakehouse.py, "test_units.py lakehouse/tests/test_edge_cases.py lakehouse/tests/test_databricks.py"]
+    env:
+      COMPOSE_FILE: compose.yml:lakehouse/compose.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: docker compose build -q lakehouse
+      - run: >-
+          docker compose run --rm lakehouse sh -c
+          "python -m data.seed --reset-demo && python -m pytest -q -p no:cacheprovider --durations=10 lakehouse/tests/${{ matrix.suite }}"
+      - if: always()
+        run: docker compose down -v

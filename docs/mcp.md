@@ -15,10 +15,10 @@ Start the database and load the demo data as described in the [README](../README
 **Claude Code**
 
 ```powershell
-claude mcp add propintel -e PROPINTEL_READER_DSN=postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55432/propintel -- "$PWD\.venv\Scripts\python.exe" -m app.mcp_server
+claude mcp add propintel -e PROPINTEL_READER_DSN=postgresql://propintel_reader:propintel-local-reader@127.0.0.1:55432/propintel '--' "$PWD\.venv\Scripts\python.exe" -m app.mcp_server
 ```
 
-Remove it with `claude mcp remove propintel`.
+The quotes around `'--'` matter: without them PowerShell can drop it. Remove the server with `claude mcp remove propintel`.
 
 **Claude Desktop**
 

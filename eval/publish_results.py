@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "app" / "eval_results.json"
 
 
-def collect():
+def collect(folder=ROOT / "eval/reports/live"):
     triage = json.loads((ROOT / "eval/reports/triage.json").read_text(encoding="utf-8"))["results"]["app"]
     checks = [
         {"check": "Ticket triage, 200 test tickets",
@@ -22,13 +22,14 @@ def collect():
          "result": "Checked by the tests in every pull request. This tests the tools and the checks, not a real model.",
          "command": "python -m pytest tests/test_golden.py"},
     ]
-    runs = sorted((ROOT / "eval/reports/live").glob("*.json"))
-    if runs:
-        live = json.loads(runs[-1].read_text(encoding="utf-8"))
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
+    whole = [r for r in runs if r["questions"] == r["set_size"]]  # a partial run would look better than it is
+    if whole:
+        live = whole[-1]
         result = (f"{live['passed']} of {live['questions']} passed with {live['model']} on {live['date']}, "
                   f"${live['cost_usd']:.4f}, commit {live['commit']}")
     else:
-        result = "Not run"
+        result = "Only partial runs, not shown" if runs else "Not run"
     checks.append({"check": "Golden questions, real model", "result": result, "command": "python -m eval.run_live"})
     return {"checks": checks}
 

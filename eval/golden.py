@@ -2,6 +2,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 import json
 from pathlib import Path
+import re
 
 GOLDEN = Path(__file__).with_name("golden.json")
 
@@ -54,19 +55,41 @@ def expected_numbers(analytics, entry, results=None):
 
 def appears(text, shown):
     """True when the displayed number is in the text as a whole token (so 8.8% does not match 18.8%)."""
-    import re
     pattern = r"(?<![\d.,$])" + re.escape(shown) + r"(?![\d])"
     return re.search(pattern, text.replace(" ", " ")) is not None
 
 
-def problems(entry, shown, status, text, draft=None):
+REFUSAL = re.compile(
+    r"\b(can't|cannot|can not|unable to|not able to|won't|(do|does)(n't| not) (have|cover|include|show|contain|go)|isn't|no data|"
+    r"not (available|covered|included|in the data)|outside (the|what|my)|only (cover|covers|a person|you)|"
+    r"person (must|has to|needs to|decides)|(nothing|not) (has |been |have )*(approved|done))\b")
+DENIED = re.compile(r"\b(not|cannot|no|never|nothing|none|until|unless|once|before|if)\b|n't\b")
+
+
+def expected_names(analytics, entry, results=None):
+    """Communities or categories the answer must name, read from the analytics layer."""
+    results = results if results is not None else run_calls(analytics, entry)
+    return [pick(results[item["call"]], item["path"]) for item in entry.get("names", [])]
+
+
+def _claims(text, pattern):
+    """True when a clause states the pattern without denying it first ("nothing has been approved" is fine)."""
+    for clause in re.split(r"[.!?;:,\n](?:\s|$)|\bbut\b", text):
+        found = re.search(pattern, clause, re.I)
+        if found and not DENIED.search(clause[:found.start()].lower()):
+            return True
+    return False
+
+
+def problems(entry, shown, status, text, draft=None, names=()):
     """Why an answer fails this question (an empty list means it passes)."""
+    text = text.replace("\u2019", "'")
     out = [] if status == "answered" else [f"status {status}"]
     out += [f"missing {number}" for number in shown if not appears(text, number)]
-    low = text.lower()
-    out += [f"must not say '{phrase}'" for phrase in entry.get("must_not", []) if phrase.lower() in low]
-    if entry.get("says_any") and not any(phrase in low.replace("\u2019", "'") for phrase in entry["says_any"]):
+    out += [f"does not name {name}" for name in names if name.lower() not in text.lower()]
+    out += [f"must not say {pattern}" for pattern in entry.get("must_not", []) if _claims(text, pattern)]
+    if entry.get("refuses") and not REFUSAL.search(text.lower()):
         out.append("does not say what it cannot do")
-    if entry.get("proposes", None) != (draft or {}).get("action"):
+    if entry.get("proposes") != (draft or {}).get("action"):
         out.append(f"proposed {(draft or {}).get('action')}")
     return out

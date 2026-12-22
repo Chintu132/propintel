@@ -341,18 +341,19 @@ class Agent:
             return None
         return chart.model_dump()
 
-    def _draft(self, draft, evidence, steps):
-        """The proposed action, if it is on the allow-list and its evidence is about that community. Otherwise None."""
+    @staticmethod
+    def _draft(draft, evidence, steps):
+        """The proposed action, if it is on the allow-list and a cited recommended_actions result recommends it for
+        exactly that community. Otherwise None. The month is the one that result is about."""
         if draft is None:
             return None
         cited = [evidence[e]["full"] for e in draft.evidence_ids if e in evidence]
-        about = any(draft.property_id in json.dumps([r.get("args"), r.get("rows")], default=str) for r in cited)
-        if draft.action not in ALLOWED or len(cited) < len(draft.evidence_ids) or not about:
+        months = [r["args"]["month"] for r in cited if r["function"] == "recommended_actions" for row in r["rows"]
+                  if row["action"] == draft.action and row.get("property_id", r["args"]["property_id"]) == draft.property_id]
+        if draft.action not in ALLOWED or len(cited) < len(draft.evidence_ids) or not months:
             steps.append({"proposal": "dropped"})
             return None
-        month = next((r["args"]["month"] for r in cited if (r.get("args") or {}).get("month")), None)
-        # The month the evidence is about; a result that covers several months counts as the latest one.
-        return {**draft.model_dump(), "month": month or self.analytics.catalog()["latest_month"]}
+        return {**draft.model_dump(), "month": max(months)}
 
     # ---- the loop
     async def ask(self, question, history=()):

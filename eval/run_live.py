@@ -61,7 +61,8 @@ async def run(entries, analytics, budget):
                 break
             expected = golden.expected_numbers(analytics, entry)
             found = [golden.appears(result.answer_markdown, shown) for shown in expected]
-            wrong = golden.problems(entry, expected, result.status, result.answer_markdown, result.draft)
+            wrong = golden.problems(entry, expected, result.status, result.answer_markdown, result.draft,
+                                    golden.expected_names(analytics, entry))
             rows.append({"id": entry["id"], "kind": entry.get("kind", "metrics"), "status": result.status, "found": found,
                          "problems": wrong, "usage": result.usage,
                          "seconds": round(sum(t["ms"] for t in result.timings) / 1000, 1)})
@@ -106,6 +107,7 @@ def save(rows, model, folder=REPORTS, now=None):
     """Write the run as dated JSON and markdown. Only golden question ids are saved, never a key or a setting."""
     now = now or datetime.now(timezone.utc)
     body = {"date": now.date().isoformat(), "model": model, "commit": _commit(), "questions": len(rows),
+            "set_size": len(golden.load()),
             "passed": sum(1 for r in rows if not r["problems"]),
             "cost_usd": float(Decimal(sum(r["usage"].cost_micro for r in rows)) / 1_000_000),
             "rows": [{**r, "usage": r["usage"].as_dict()} for r in rows]}

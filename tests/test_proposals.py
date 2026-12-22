@@ -82,12 +82,13 @@ def test_the_app_cannot_rewrite_history(writer, statement):
         writer.execute(statement)
 
 
-def drafting(action="make_ready_backlog", property_id="cedar-commons", evidence=None):
+def drafting(action="make_ready_backlog", property_id="cedar-commons", evidence=None,
+             calls=(("recommended_actions", {"property_id": "cedar-commons"}),)):
     def finish(messages):
         body = json.loads(answer("Here is a draft for you to decide on.", evidence_ids(messages)))
         body["proposed_action"] = {"action": action, "property_id": property_id, "evidence_ids": evidence or evidence_ids(messages)}
         return turn(content=json.dumps(body))
-    return FakeModel(turn([tool("recommended_actions", property_id="cedar-commons")]), finish)
+    return FakeModel(turn([tool(name, call_id=f"c{n}", **args) for n, (name, args) in enumerate(calls)]), finish)
 
 
 def test_the_analyst_can_draft_but_not_approve(settings, clock, ai_clean, admin):
@@ -98,12 +99,21 @@ def test_the_analyst_can_draft_but_not_approve(settings, clock, ai_clean, admin)
     assert audit(admin, body["proposal"]["proposal_id"]) == ["proposed"]
 
 
-@pytest.mark.parametrize("bad", [{"action": "evict_everyone"}, {"property_id": "harbor-point"}, {"evidence": ["ev-" + "0" * 24]}])
+@pytest.mark.parametrize("bad", [
+    {"action": "evict_everyone"}, {"action": "concession_use"}, {"property_id": "harbor-point"}, {"property_id": "cedar"},
+    {"evidence": ["ev-" + "0" * 24]}, {"calls": [("property_profile", {"property_id": "cedar-commons"})]},
+    {"calls": [("recommended_actions", {"property_id": "cedar-commons", "month": "2025-03"})]}])
 def test_a_bad_draft_from_the_analyst_is_dropped(settings, clock, ai_clean, bad):
     client, _ = make_client(settings, clock, drafting(**bad))
     body = client.post("/api/ask", json={"question": "Draft something"}).json()
     assert body["status"] == "answered" and "proposal" not in body
     assert client.get("/api/proposals").json()["rows"] == []
+
+
+def test_the_draft_uses_the_month_of_the_result_that_recommends_it(settings, clock, ai_clean):
+    calls = [("rank", {"metric_id": "occupancy_pct", "month": "2025-03"}), ("recommended_actions", {"month": "2026-05"})]
+    client, _ = make_client(settings, clock, drafting(calls=calls))
+    assert client.post("/api/ask", json={"question": "Draft it"}).json()["proposal"]["month"] == "2026-05"
 
 
 def test_health_counts_calls_failures_and_cost_without_any_question_text(settings, clock, ai_clean, admin):

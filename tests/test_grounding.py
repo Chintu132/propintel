@@ -226,3 +226,12 @@ def test_unit_counts_come_from_the_catalog():
 def test_sentences_without_a_known_name_fall_back_to_presence():
     assert unverified_numbers("The worst property is at 8.8%.", [RANK]) == []
     assert unverified_numbers("Lakeshore properties lead with 8.8% delinquency.", [RANK], CATALOG) == []
+
+
+def test_the_arithmetic_of_every_action_can_be_quoted(analytics):
+    catalog = analytics.catalog()
+    for month in catalog["months"]:
+        result = analytics.recommended_actions(month=month)
+        for row in result["rows"]:
+            assert unverified_numbers(f"{row['property']}: {row['arithmetic']}", [result], catalog) == [], row
+        assert unverified_numbers("Renewals fell over 7 months.", [result], catalog)

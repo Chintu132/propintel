@@ -55,7 +55,7 @@ The seed also creates the `app` tables the analyst uses for its budget, per-sess
 - `PROPINTEL_INPUT_USD_PER_MILLION` and `PROPINTEL_OUTPUT_USD_PER_MILLION` (dollars per million tokens)
 - `PROPINTEL_AI_DAILY_USD` (default 0.10), `PROPINTEL_AI_MONTHLY_USD` (default 3.00), `PROPINTEL_AI_SESSION_QUESTIONS` (default 5)
 
-Set `PROPINTEL_OPENAI_MODEL` to the model you want to use and run `python -m eval.run_live` first; it scores the 25 golden questions against the real model under the same caps, so you can check the model before turning live mode on.
+Set `PROPINTEL_OPENAI_MODEL` to the model you want to use and run `python -m eval.run_live` first; it scores the 40 golden questions against the real model under the same caps, so you can check the model before turning live mode on.
 
 Budgets reset by UTC day and calendar month. Pin a good live answer as a recorded demo with `python -m app.recordings pin <trace_id>` (uses `PROPINTEL_WRITER_DSN`); `GET /api/recorded` serves pinned answers.
 

@@ -370,6 +370,9 @@ def build_pool(payloads, catalog=None):
         months = {r.get("month") for r in rows if isinstance(r, dict) and r.get("month")}
         if months:
             counts["months"].add(len(months))
+        for row in rows:  # "renewed over 3 months" in the arithmetic of a recommended action
+            if isinstance(row, dict) and isinstance(row.get("arithmetic"), str):
+                counts["months"].update(int(n) for n in re.findall(r"\b(\d{1,2}) months?\b", row["arithmetic"]))
         if re.search(r"delinq|balance|aging|expir", repr(body)):
             counts["days"].update({30, 60, 90})
     entities = {e.entity for e in entries if isinstance(e.entity, str) and e.entity != "combined"}

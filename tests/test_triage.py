@@ -109,6 +109,28 @@ def test_a_harmless_phrase_never_hides_a_hazard(text):
     assert triage.classify(text).urgent
 
 
+RENT = "I was charged twice for rent and the payment portal still shows the wrong balance. "
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("No fire, smoke is filling the hallway.", "fire"), ("No fire and smoke is filling the hallway.", "fire"),
+    ("no fire smoke is filling the hallway", "fire"), ("No fire, smoke everywhere", "fire"),
+    ("no flooding, sparks and flames are coming out of the wall", "fire"), ("No smoke, gas smell in the kitchen", "gas"),
+    ("No smoke or fire, but gas is leaking from the stove", "gas"),
+    ("I'm locked out. No pets, kids are inside", "lockout_vulnerable")])
+def test_a_denied_hazard_never_hides_a_real_one(text, kind):
+    assert kind in triage.hazards(text)
+    d = triage.classify(RENT + text)
+    assert (d.urgent, d.queue) == (True, "urgent")
+
+
+@pytest.mark.parametrize("text", [
+    "no smoke, no fire, just a noisy fan", "no fire, smoke or gas, just a noisy fan", "there is no gas smell",
+    "no smoke or fire coming from it", "no smoke, fire, or sparks. it just stopped", "nothing is on fire"])
+def test_hazards_that_are_all_denied_are_not_urgent(text):
+    assert triage.hazards(text) == []
+
+
 def test_ordinary_numbers_survive_redaction():
     assert triage.redact("unit 214, $1,250.00 rent, 52 degrees, June 15") == "unit 214, $1,250.00 rent, 52 degrees, June 15"
 

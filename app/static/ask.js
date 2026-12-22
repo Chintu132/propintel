@@ -1,6 +1,6 @@
 // Ask tab: a chat with starter questions, evidence, charts and follow-ups. Free-form questions go to
 // the AI analyst when it is available; the analysis buttons always work and cost nothing.
-import { h, api, post, monthLabel, select, field, loading, clear, uid } from "./util.js";
+import { h, api, fresh, post, monthLabel, select, field, loading, clear, uid } from "./util.js";
 import { state, metric } from "./data.js";
 import { renderMarkdown } from "./md.js";
 import { drawChart, monthLabels, SERIES } from "./charts.js";
@@ -297,7 +297,7 @@ function analysisPanel(analyse, controls) {
 async function loadStatus(badge) {
   const set = (text, cls) => { badge.textContent = text; badge.className = `badge mode ${cls}`; };
   try {
-    const data = await api("ask/status");
+    const data = await fresh("ask/status");
     if (data.live && data.budget === "available") set("Live AI available", "live");
     else if (data.live) set("Live AI allowance used for today", "warn");
     else set("Live AI off, analyses available", "warn");

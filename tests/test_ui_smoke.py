@@ -255,3 +255,27 @@ def test_propose_and_approve_with_the_keyboard(page, base_url):
     page.wait_for_selector("#eval-card table")
     assert "Not run" in page.inner_text("#eval-card") or "passed with" in page.inner_text("#eval-card")
     assert page.problems == []
+
+
+def test_screens_that_change_are_never_shown_from_memory(page, base_url):
+    """Leave Ask and AI Health and come back without reloading: both must show what happened in between."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url.split("/api/")[-1]) if "/api/" in r.url else None)
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector(".badge.mode")
+    page.goto(f"{base_url}/#/health")
+    page.wait_for_selector("#eval-card table")
+    page.goto(f"{base_url}/#/property/cedar-commons")
+    page.click("#prop-actions button:has-text('Propose this action') >> nth=0")
+    page.wait_for_selector(".proposal")
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#my-proposals .pill:has-text('Waiting for a decision')")
+    page.click("#my-proposals button:has-text('Approve')")
+    page.wait_for_selector("#my-proposals .pill:has-text('Approved')")
+    page.goto(f"{base_url}/#/health")
+    page.wait_for_selector("#eval-card table")
+    page.goto(f"{base_url}/#/ask")
+    page.wait_for_selector("#my-proposals .pill:has-text('Approved')")
+    assert page.locator("#my-proposals button").count() == 0
+    assert asked.count("ai-health") == 2 and asked.count("ask/status") == asked.count("proposals") == 3
+    assert page.problems == []

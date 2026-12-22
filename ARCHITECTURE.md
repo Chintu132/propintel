@@ -10,6 +10,11 @@ flowchart LR
     Analytics --> API[FastAPI]
     API --> UI[Browser]
     API --> App[(App tables: AI budget and answered turns)]
+    API --> Ops[(Ops tables: approvals, audit log, AI timings)]
+    Analytics --> MCP[MCP server for local clients]
+    Tickets[Synthetic tickets] --> Rules[Safety rules, then a small model] --> Inbox[(Ticket inbox)] --> Analytics
+    Gen --> Feeds[Three property systems and a CRM] --> Lake[(Bronze, Silver, Gold in Delta Lake)]
+    Lake -. compared in tests .-> Views
 ```
 
 All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate writer role can reach the `app` schema (the AI budget, per-session question counts and answered turns) and four tables in `ops` (proposed actions, their audit log and AI timings). It cannot read the analytics views or the tickets.
@@ -46,5 +51,8 @@ Rates are empty when the denominator is zero. The [data dictionary](docs/data-di
 | --- | --- |
 | `app/` | API, analytics functions, AI budget and recorded answers |
 | `data/`, `sql/` | Synthetic data generator, loader, schema, roles and read-only views |
-| `tests/` | Generator, data realism, analytics, API and permission tests |
+| `lakehouse/` | PySpark and Delta pipeline with its own tests and image |
+| `eval/` | Golden questions, triage test set and saved reports |
+| `scripts/` | Screenshots, regression fixture and the release command |
+| `tests/` | Generator, data realism, analytics, API, agent, MCP and permission tests |
 | `.github/workflows/` | Test workflow |

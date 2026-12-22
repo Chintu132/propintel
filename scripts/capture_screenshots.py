@@ -41,6 +41,16 @@ def main(base):
             page.wait_for_selector("#prop-changed .findings")
             shoot(page, f"property-{label}.png", 1700 if tall else 1900)
 
+            page.wait_for_selector("#prop-actions .action-list")
+            page.locator("#prop-actions").screenshot(path=str(OUT / f"actions-{label}.png"))
+
+            page.goto(f"{base}/#/triage")
+            page.wait_for_selector("#urgent-card .flag-card")
+            page.fill("#try-card textarea", "Water is pouring through my ceiling")
+            page.click("#try-card button")
+            page.wait_for_selector("#try-card .flag-card")
+            shoot(page, f"triage-{label}.png", 1100 if tall else 1600)
+
             page.goto(f"{base}/#/ask")
             page.wait_for_selector("#ask-status:not(:has-text('Checking'))")
             page.click("text=Rank properties by delinquency")

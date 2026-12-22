@@ -1,39 +1,79 @@
 # PropIntel
 
-Multifamily operations intelligence. PropIntel answers the questions an asset or regional manager asks every month: how occupied are we, who is behind on rent, how are renewals going, which communities need attention, and what changed since last month.
+**Which apartment communities need attention this month, why, and what should we do first?** PropIntel answers that for a regional manager, with the evidence behind every number.
 
-**Live demo: https://propintel-elfvf4d5na-uc.a.run.app/**
+**Live demo: https://propintel-elfvf4d5na-uc.a.run.app/** (the latest deployed release, which can be behind this repository)
 
-All data is synthetic. The demo portfolio, "Northwind Residential", is fictional: 24 communities in three regions, about 5,400 units, 18 month-ends from January 2025 to June 2026.
+All data is synthetic. The portfolio, "Northwind Residential", is fictional: 24 communities, 5,446 units and 18 months, from January 2025 to June 2026.
 
 ## The problem
 
-Portfolio managers lose time every month rebuilding the same view in spreadsheets: occupancy and delinquency roll-ups, a list of communities that slipped, and an explanation of why. Averaging percentages across communities gives wrong portfolio numbers, and a number without a definition invites arguments. PropIntel computes every figure from governed SQL, rolls up as total numerators over total denominators, and shows the definition and evidence behind what it reports.
+Regional managers rebuild the same spreadsheet every month: occupancy, late rent, renewals, and a guess at what went wrong. Averaging percentages gives wrong totals, and a number without a definition starts arguments. PropIntel works out every figure one way, in SQL, and shows how.
 
-## What you can do
+## What it does
 
-**Portfolio.** Pick a month and see occupancy, leased, delinquency, collections, renewal conversion, turn time and new-lease rent with month-over-month change, an 18-month trend you can switch by measure or split by region, a region comparison, a sortable table of all communities, and a "Needs attention" list that explains each flag in plain English.
+**1. Finds the communities that need attention.** Fixed rules explain each flag in plain English. No AI is involved.
 
 ![Portfolio dashboard](docs/screenshots/dashboard-desktop.png)
 
-**Community.** Open any community for its KPIs against the portfolio, trend charts, a "What changed" panel for any two months, unit mix, lease expirations for the next 30, 60 and 90 days, and the make-ready backlog.
+**2. Says what to do first.** Each community is compared with its five closest peers. Gaps become ranked actions with the arithmetic shown, and a person approves or rejects each one.
 
-![Community page](docs/screenshots/property-desktop.png)
+![Recommended actions for one community](docs/screenshots/actions-desktop.png)
 
-**Ask.** Ask a question in plain English, or run a ready-made analysis (needs attention, rank communities, what changed, compare regions). Answers come with a chart, the evidence table and metric definitions. The analysis buttons use no AI and always work.
+**3. Sorts resident tickets.** Safety rules catch possible emergencies first, then a small trained model picks the category. Anything unsure goes to a person.
+
+![Ticket triage](docs/screenshots/triage-desktop.png)
+
+**4. Answers questions with evidence.** The AI analyst can't write SQL. It calls the same functions as the dashboard, and code checks every number in its answer. If a number fails the check twice, you get the data tables instead. Ready-made analyses work without AI.
 
 ![Ask](docs/screenshots/ask-desktop.png)
 
-**Report.** A monthly operations report for any month: summary, key measures against the prior month, needs-attention list, strongest and weakest communities, and notable changes. Print it to PDF or download it as markdown.
+There is also a [monthly report](docs/screenshots/report-desktop.png) to print or download, and an AI Health page with speed, cost and failed checks. Everything works at phone width.
 
-![Monthly report](docs/screenshots/report-desktop.png)
+## Results
 
-The interface works down to phone width.
+Each result comes from a command in this repository.
 
-<p>
-<img src="docs/screenshots/dashboard-mobile.png" alt="Dashboard on a phone" width="240">
-<img src="docs/screenshots/report-mobile.png" alt="Report on a phone" width="240">
-</p>
+| What was measured | Result | Source |
+| --- | --- | --- |
+| Emergencies marked urgent, 200 synthetic test tickets | 56 of 56, with 48 false alarms among the 144 other tickets | [Triage report](eval/reports/triage.md) |
+| Ticket category (macro F1) | 0.79 for the full app. The trained model alone scored higher, 0.82 | [Triage report](eval/reports/triage.md) |
+| Top action when one of a community's peers is removed | Unchanged in 35 of 35 cases | [Peer report](eval/reports/peers.md) |
+| Spark Gold table against PostgreSQL | All 15,120 values match | [Lakehouse notes](docs/lakehouse.md) |
+| MCP client against the web API | Same numbers and evidence ids for all 12 tools | `tests/test_mcp.py` |
+| 40 golden questions with a real AI model | **Not run** | `python -m eval.run_live` |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser"] --> API["FastAPI"]
+    API --> Layer["Analytics functions<br/>checked arguments, evidence ids"]
+    Layer --> Views[("PostgreSQL views<br/>read-only role")]
+    API --> Analyst["AI analyst"]
+    Analyst --> Tools["12 read-only tools"]
+    MCP["MCP client, such as Claude"] --> Tools
+    Tools --> Layer
+    Analyst --> Guard["Budget caps"]
+    API --> Log[("Approvals and<br/>audit log")]
+```
+
+- The dashboard, the report, the analyst and [MCP clients](docs/mcp.md) all use the same functions, so they give the same numbers.
+- Every AI call is reserved against a daily and a monthly cap first. When the money runs out, everything except live AI answers keeps working.
+- A separate [lakehouse](docs/lakehouse.md) loads three invented property systems and a CRM through Bronze, Silver and Gold tables with PySpark and Delta Lake.
+
+More detail: [architecture](ARCHITECTURE.md), [data dictionary](docs/data-dictionary.md), [deployment](docs/deployment.md), [CI](docs/ci.md).
+
+## Limits
+
+- The data, tickets, businesses and property systems are invented. Results on real tickets would probably be lower.
+- The ticket labels were written and checked by AI, not by property staff.
+- A third of the tickets that weren't emergencies were still marked urgent. That is the price of missing none in this test.
+- "Gap to peer median" shows the size of a difference. It is not a promise of savings.
+- Approving an action only records the decision. Nothing outside the app changes.
+- The number check proves that a number is in the evidence. It doesn't prove that the sentence around it is right.
+- The Databricks version of the pipeline is written but has not been run on Databricks.
+- Month-end data only, with no connection to a real property management system.
 
 ## Four stories to find
 
@@ -43,56 +83,6 @@ The data contains four situations a manager would want to catch. Start at the Po
 2. **Cedar Commons (Metro North): slow make-readies.** Turn time rises sharply from March and the vacant-not-ready backlog keeps growing, pulling occupancy below the 91% watchlist floor. The make-ready backlog table shows units waiting for months.
 3. **Willow Creek Flats (Southgate): renewals falling.** Steep renewal increases from January 2026 push renewal conversion sharply down, with more move-outs than move-ins and softer occupancy.
 4. **Summit View (Southgate): occupancy bought with concessions.** Occupancy climbs from April to June, but concessions on new leases rise sharply and new-lease effective rent falls. A higher occupancy number is not automatically good news, and the What changed panel shows why.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Browser["Browser<br/>HTML, CSS, JavaScript"] --> API["FastAPI"]
-    API --> Layer["Governed analytics layer<br/>validated arguments, bound parameters"]
-    Layer --> Views[("PostgreSQL views<br/>read-only role")]
-    API --> Analyst["AI analyst"]
-    Analyst --> Layer
-    Analyst --> Guard["Budget guard<br/>daily, monthly and per-session caps"]
-```
-
-The dashboard, the report and the AI analyst all read through the same analytics layer. The analyst never writes SQL; it calls the same validated functions and every number in an answer traces back to an evidence id. A budget guard in Postgres caps live AI use, and when it is reached the rest of the app keeps working. See the [architecture notes](ARCHITECTURE.md) and the [data dictionary](docs/data-dictionary.md).
-
-A separate [lakehouse demo](docs/lakehouse.md) loads the same portfolio from three invented property systems and a CRM into Bronze, Silver and Gold tables with PySpark and Delta Lake, and checks the result against PostgreSQL. Its Databricks version has not been run.
-
-The Triage page sorts 3,000 synthetic resident tickets. Fixed safety rules mark possible emergencies as urgent, a small trained model picks the category, and anything unsure goes to a person. The [triage report](eval/reports/triage.md) has the results, false alarms included.
-
-Each community page compares the community with its five closest peers and lists what to do first, with the arithmetic. The [peer stability report](eval/reports/peers.md) shows how much the peer groups move when something is taken away.
-
-The AI analyst and any [MCP client](docs/mcp.md) share one set of read-only tools. The analyst can draft an action, but only a person can approve it, and approval only records the decision. The AI Health page shows speed, cost against the caps and failed checks.
-
-## API
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/catalog` | Regions, communities, months and the metric registry with definitions |
-| `GET /api/metrics` | Metrics for a scope and month or range, optionally grouped by region or property |
-| `GET /api/rank` | Best or worst communities (or regions) for one metric |
-| `GET /api/trend` | Monthly trend for up to six metrics |
-| `GET /api/compare` | Compare scopes in one month, or months for one scope |
-| `GET /api/what-changed` | Driver changes between two months with plain-language findings |
-| `GET /api/watchlist` | Rule-based flags with thresholds and month-over-month change |
-| `GET /api/property/{id}` | One community: KPIs, trends, unit mix, expirations, make-ready queue |
-| `GET /api/expirations` | Leases ending in the next 30, 60 or 90 days |
-| `POST /api/ask` | Ask the AI analyst a question |
-| `GET`, `POST /api/proposals` | Proposed actions in this browser session, or draft one |
-| `POST /api/proposals/{id}/decision` | Approve or reject a draft once |
-| `GET /api/ai-health` | Latency, cost against the caps, failures and the latest evaluation |
-| `GET /health` | Database readiness |
-
-## Tech stack
-
-| Layer | Technology |
-| --- | --- |
-| Interface | HTML, CSS, JavaScript modules, Chart.js 4.4.7 bundled with the app (no build step, no CDN) |
-| API and analytics | Python, FastAPI, psycopg |
-| Data | PostgreSQL with deterministic synthetic data and read-only views |
-| Build and verification | Docker, Docker Compose, pytest, Playwright, GitHub Actions |
 
 ## Run locally
 
@@ -124,13 +114,29 @@ Then open http://127.0.0.1:8000 for the app, or try [the catalog](http://127.0.0
 
 ## Tests
 
-Run `python -m pytest -q` with the database running. Tests cover the data generator, realism of the data, the four stories, roll-up exactness, input validation, database permissions and the API. A browser smoke test (portfolio, community, Ask, report download, phone width) runs when Playwright and a Chromium or Chrome browser are installed and is skipped otherwise: `python -m pip install -e '.[ui]'` and `python -m playwright install chromium`. Set `PROPINTEL_CHROME` to use an existing browser. The screenshots above come from `python scripts/capture_screenshots.py http://127.0.0.1:8000`. See the [CI guide](docs/ci.md) and [deployment guide](docs/deployment.md).
+With the database running and the two connection strings set, run `python -m pytest -q`. For the browser tests, first run `python -m pip install -e '.[ui]'` and `python -m playwright install chromium`; without them those tests are skipped. The Spark tests run in Docker, as described in the [lakehouse notes](docs/lakehouse.md). The screenshots come from `python scripts/capture_screenshots.py http://127.0.0.1:8000`.
 
-## Limitations
+## API
 
-- The data is synthetic and the portfolio is fictional. Nothing here reflects a real company.
-- Watchlist thresholds are sensible starting points, not tuned to any real portfolio.
-- Live AI answers are capped by budget and by a per-session question limit so the public demo stays free to run. When a cap is reached, the analysis buttons still work.
-- Month-end data only: there is no daily view, and no integration with a property management system.
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/catalog` | Regions, communities, months and the metric registry with definitions |
+| `GET /api/metrics` | Metrics for a scope and month or range, optionally grouped by region or property |
+| `GET /api/rank` | Best or worst communities (or regions) for one metric |
+| `GET /api/trend` | Monthly trend for up to six metrics |
+| `GET /api/compare` | Compare scopes in one month, or months for one scope |
+| `GET /api/what-changed` | Driver changes between two months with plain-language findings |
+| `GET /api/watchlist` | Rule-based flags with thresholds and month-over-month change |
+| `GET /api/property/{id}` | One community: KPIs, trends, unit mix, expirations, make-ready queue |
+| `GET /api/expirations` | Leases ending in the next 30, 60 or 90 days |
+| `POST /api/ask` | Ask the AI analyst a question |
+| `GET`, `POST /api/proposals` | Proposed actions in this browser session, or draft one |
+| `POST /api/proposals/{id}/decision` | Approve or reject a draft once |
+| `GET /api/ai-health` | Latency, cost against the caps, failures and the latest evaluation |
+| `GET /health` | Database readiness |
+
+## Tech stack
+
+Python, FastAPI, PostgreSQL, PySpark, Delta Lake, scikit-learn (training only), the MCP Python SDK, plain JavaScript with Chart.js, Docker, pytest, Playwright and GitHub Actions.
 
 Designed & Developed by Laxmiprasad Nalgonda. [GitHub](https://github.com/Chintu132/propintel)

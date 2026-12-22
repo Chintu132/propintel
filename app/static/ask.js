@@ -41,9 +41,11 @@ const STARTERS = () => {
 
 let view = null;
 
+/** The page is kept between visits so the conversation is not lost. The parts that change elsewhere are asked for again. */
 export function render(root) {
   if (!view) view = build();
-  root.append(view);
+  root.append(view.box);
+  view.refresh();
 }
 
 function build() {
@@ -173,15 +175,13 @@ function build() {
       h("div", { class: "starters" }, h("p", { class: "small muted", text: "Suggested questions" }), starters), composer),
     proposed, recorded, analysisPanel(analyse, controls));
 
-  loadStatus(status);
-  myProposals(proposed);
   loadRecorded(recorded, (item) => {
     if (busy) return;
     addUser(item.question);
     const node = addPending("Loading");
     finish(node, { ...item, mode: "recorded" });
   }, controls);
-  return box;
+  return { box, refresh: () => { loadStatus(status); myProposals(proposed); } };
 }
 
 const htmlNode = (html) => { const div = h("div", { class: "md" }); div.innerHTML = html; return div; };

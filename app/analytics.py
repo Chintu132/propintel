@@ -19,7 +19,7 @@ from typing import Literal
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app import triage
+from app import peers, triage
 from app.db import reader_connection
 
 MAX_METRICS = 6
@@ -252,6 +252,16 @@ class TriageQueueArgs(_Args):
     scope: Scope = Field(default_factory=Scope)
     month: str | None = None
     limit: int = Field(default=25, ge=1, le=MAX_TICKETS)
+
+
+class PeersArgs(_Args):
+    property_id: str
+    month: str | None = None
+
+
+class ActionsArgs(_Args):
+    property_id: str | None = None  # leave out for the top action of every community
+    month: str | None = None
 
 
 def _check(model, raw):
@@ -886,6 +896,103 @@ class Analytics:
                            note="Expirations after the month end; status is as known on that date.")
         return self._run(work)
 
+    # ------------------------------------------------------------ peers and recommended actions
+    def _building_facts(self, cur, cat, month):
+        """What each community is: class, age, size, market rent and unit mix. No performance numbers."""
+        cur.execute("""SELECT property_id, unit_type, units, rentable_units, sum_market_rent
+                       FROM analytics.unit_mix_month WHERE month_end = %s""", (month,))
+        found = {}
+        for pid, kind, units, rentable, rent in cur.fetchall():
+            row = found.setdefault(pid, {"rentable": 0, "rent": 0.0, "mix": dict.fromkeys(peers.MIX, 0)})
+            row["mix"][kind] += int(units)
+            row["rentable"] += int(rentable)
+            row["rent"] += float(rent)
+        facts = {}
+        for pid, info in cat.properties.items():
+            row = found[pid]
+            total = sum(row["mix"].values())
+            facts[pid] = {"class_rank": peers.CLASS_RANK[info["class"]], "year_built": info["year_built"], "units": info["units"],
+                          "market_rent": round(row["rent"] / row["rentable"], 2),
+                          **{f"share_{k}": n / total for k, n in row["mix"].items()}}
+        return facts
+
+    def _action_inputs(self, cur, cat, month):
+        everyone = Resolved("portfolio", [], "Portfolio", list(cat.properties))
+        metrics = _metrics(peers.PLAY_METRICS + ["new_leases"])
+        out = {}
+        for row in _query(cur, cat, metrics, everyone, month, month, "property", False, True):
+            parts = {k: (v["numerator"], v["denominator"]) for k, v in row["components"].items()}
+            out[row["group_id"]] = {**{m.id: row[m.id] for m in metrics}, "parts": parts}
+        return out
+
+    def peer_group(self, **raw):
+        """The five communities most like this one, and why. Performance is left out of the matching."""
+        args = _check(PeersArgs, raw)
+
+        def work(cur, cat):
+            pid = _resolve_scope(cat, Scope(level="property", ids=[args.property_id])).ids[0]
+            month = _month(cat, args.month, "month", cat.latest)
+            facts = self._building_facts(cur, cat, month)
+
+            def describe(key):
+                info = cat.properties[key]
+                return {"property_id": key, "property": info["name"], "region": info["region"], "class": info["class"],
+                        "year_built": info["year_built"], "units": info["units"], "market_rent": facts[key]["market_rent"]}
+
+            rows = [{**describe(p["property_id"]), **p} for p in peers.nearest(facts, pid)]
+            norm = {"property_id": pid, "month": _label(month)}
+            return _finish(cat, "peer_group", norm, rows, [], community=describe(pid),
+                           matched_on=["class", "age", "size", "market rent", "unit mix"],
+                           note="Nearest neighbours on building facts only. Performance is not used for matching.")
+        return self._run(work)
+
+    def recommended_actions(self, **raw):
+        """Gaps to the peer median turned into actions, largest dollar gap first."""
+        args = _check(ActionsArgs, raw)
+
+        def work(cur, cat):
+            month = _month(cat, args.month, "month", cat.latest)
+            facts, numbers = self._building_facts(cur, cat, month), self._action_inputs(cur, cat, month)
+
+            def plan(pid):
+                group = [p["property_id"] for p in peers.nearest(facts, pid)]
+                return group, peers.actions(numbers[pid], [numbers[p] for p in group], min(3, cat.months.index(month) + 1))
+
+            used = _metrics([p.metric for p in peers.PLAYBOOK])
+            note = ("Gap to peer median. It shows the size of a difference, not money that will be saved. Some gaps are monthly "
+                    "rent and others are unpaid balances or one-time concessions, so treat the order as a guide.")
+            if args.property_id is not None:
+                pid = _resolve_scope(cat, Scope(level="property", ids=[args.property_id])).ids[0]
+                group, rows = plan(pid)
+                return _finish(cat, "recommended_actions", {"property_id": pid, "month": _label(month)}, rows, used,
+                               property=cat.properties[pid]["name"], peers=group, no_action_needed=not rows, note=note)
+            rows, fine = [], []
+            for pid, info in cat.properties.items():
+                _, found = plan(pid)
+                if found:
+                    rows.append({"property_id": pid, "property": info["name"], **found[0], "more_actions": len(found) - 1})
+                else:
+                    fine.append(info["name"])
+            rows.sort(key=lambda r: (-r["gap_usd"], r["property_id"]))
+            return _finish(cat, "recommended_actions", {"property_id": None, "month": _label(month)}, rows, used,
+                           no_action_needed=fine, note=note)
+        return self._run(work)
+
+    def local_partners(self, **raw):
+        """Invented nearby businesses that fit the recommended actions."""
+        args = _check(PeersArgs, raw)
+
+        def work(cur, cat):
+            pid = _resolve_scope(cat, Scope(level="property", ids=[args.property_id])).ids[0]
+            month = _month(cat, args.month, "month", cat.latest)
+            facts, numbers = self._building_facts(cur, cat, month), self._action_inputs(cur, cat, month)
+            plan = peers.actions(numbers[pid], [numbers[p["property_id"]] for p in peers.nearest(facts, pid)],
+                                 min(3, cat.months.index(month) + 1))
+            rows = peers.partners(pid, cat.properties[pid]["city"], [a["action"] for a in plan])
+            return _finish(cat, "local_partners", {"property_id": pid, "month": _label(month)}, rows, [],
+                           note="A demo with invented businesses and map positions. No real location service is used.")
+        return self._run(work)
+
     # ------------------------------------------------------------ resident tickets
     def triage_summary(self, **raw):
         """Tickets opened in one month, by category and by community, and who or what sorted them."""
@@ -985,7 +1092,8 @@ class Analytics:
 
 
 FUNCTIONS = ("catalog", "metrics", "rank", "trend", "compare", "what_changed", "watchlist",
-             "property_profile", "upcoming_expirations", "triage_summary", "triage_queue")
+             "property_profile", "upcoming_expirations", "triage_summary", "triage_queue",
+             "peer_group", "recommended_actions", "local_partners")
 
 PROFILE_KPIS = ["occupancy_pct", "leased_pct", "vacant_not_ready_units", "notice_units", "delinquency_pct",
                 "current_resident_delinquency_pct", "former_resident_balance",

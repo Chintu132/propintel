@@ -4,6 +4,7 @@ import { state, metric, property, monthsBack, groupFlags } from "./data.js";
 import { card, kpiTile, plainTable, flagCard } from "./components.js";
 import { drawChart, monthLabels, COLORS } from "./charts.js";
 import { section, monthPicker } from "./portfolio.js";
+import { actionsCard, peersCard } from "./actions.js";
 
 const TILES = ["occupancy_pct", "leased_pct", "delinquency_pct", "collections_pct", "renewal_conversion_3m_pct", "avg_turn_days", "vacant_not_ready_units", "avg_new_effective_rent"];
 const SAMPLE_IDS = ["renewal_conversion_3m_pct", "avg_turn_days"];
@@ -38,6 +39,8 @@ export function render(root, params) {
         h("p", { class: "muted", text: `${info.region} · Class ${info.class} · ${whole(info.units)} units · Built ${info.year_built} · ${info.city} · ${monthLabel(month)}` })),
       h("div", { class: "controls" }, field("Community", picker), monthPicker().firstChild)),
     flagsBox, tiles,
+    card("What to do first", actionsCard(id, month), { id: "prop-actions", sub: "Gaps to the peer group, largest first." }),
+    card("Peer group", peersCard(id, month), { id: "prop-peers", sub: "The five communities most like this one by class, age, size, rent level and unit mix." }),
     card("Trends", trends, { id: "prop-trends", sub: `${info.name} against the portfolio (dashed), January 2025 to ${monthLabel(month)}` }),
     card("What changed", changed, { id: "prop-changed", sub: "Pick two months to see the drivers behind the movement." }),
     h("div", { class: "grid two" },

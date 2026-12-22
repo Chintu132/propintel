@@ -114,6 +114,18 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
         return answer("upcoming_expirations", **_clean({"scope": _scope(level, ids), "month": month,
                                                          "days": days}))
 
+    @app.get("/api/peers/{property_id}")
+    def peer_group(property_id: str, month: str | None = None):
+        return answer("peer_group", **_clean({"property_id": property_id, "month": month}))
+
+    @app.get("/api/actions")
+    def recommended_actions(property_id: str | None = None, month: str | None = None):
+        return answer("recommended_actions", **_clean({"property_id": property_id, "month": month}))
+
+    @app.get("/api/partners/{property_id}")
+    def local_partners(property_id: str, month: str | None = None):
+        return answer("local_partners", **_clean({"property_id": property_id, "month": month}))
+
     @app.get("/api/triage/summary")
     def triage_summary(level: str | None = None, ids: str | None = None, month: str | None = None):
         return answer("triage_summary", **_clean({"scope": _scope(level, ids), "month": month}))

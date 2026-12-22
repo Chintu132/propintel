@@ -62,6 +62,8 @@ A separate [lakehouse demo](docs/lakehouse.md) loads the same portfolio from thr
 
 The Triage page sorts 3,000 synthetic resident tickets. Fixed safety rules mark possible emergencies as urgent, a small trained model picks the category, and anything unsure goes to a person. The [triage report](eval/reports/triage.md) has the results, false alarms included.
 
+Each community page compares the community with its five closest peers and lists what to do first, with the arithmetic. The [peer stability report](eval/reports/peers.md) shows how much the peer groups move when something is taken away.
+
 ## API
 
 | Endpoint | Purpose |

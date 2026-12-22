@@ -281,3 +281,7 @@ td.nowrap { white-space: nowrap; }
 .ticket-text { margin: 4px 0; overflow-wrap: anywhere; }
 .bar { height: 6px; border-radius: 3px; background: var(--accent); margin-top: 4px; min-width: 2px; }
 .page-triage .card, .page-triage .kpi-grid { margin-bottom: 18px; }
+
+/* peers and actions */
+.action-list { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
+.action-list p { margin: 2px 0; }

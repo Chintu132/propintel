@@ -65,7 +65,7 @@ The feeds carry obviously fake names, emails and phone numbers so that the handl
 
 - Contact fields are replaced by keyed HMAC tokens while a file is being read, before Bronze is written. The same email gives the same token in every feed, so a prospect can be linked to a lease without either value.
 - The originals go to one table, `restricted/contacts`, encrypted with a second key. Both keys come from the environment.
-- A field that no mapping mentions is encrypted in the same way, because nobody has said what it holds.
+- A field that no mapping mentions is encrypted in the same way, because nobody has said what it holds. If a mapping for it is added later, the rows loaded before stay in quarantine as `sealed_value`, and a token is never used as data. To bring them in, load the raw files again into a new output folder.
 - Emails and phone numbers with separators are also masked inside mapped fields. A name, or a phone number typed as plain digits, in a mapped field that isn't listed as a contact is not detected.
 - A mapping that fills a token column from a field not listed as a contact is refused.
 - Gold holds no contact values and no tokens. Tests scan every Gold, Silver and Bronze table, the pipeline's output and the PostgreSQL tables.

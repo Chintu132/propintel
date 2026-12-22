@@ -4,7 +4,7 @@ from pathlib import Path
 from pyspark.sql import functions as F
 
 from lakehouse import silver
-from lakehouse.normalize import load_mappings
+from lakehouse.normalize import load_mappings, normalize
 from lakehouse.pipeline import Lakehouse
 from lakehouse.privacy import Keys
 
@@ -66,10 +66,10 @@ def test_awkward_loads(spark, tmp_path):
     assert {r.outcome for r in lake.read("bronze/files").where("file <> 'pms_unknown'").collect()} == {"loaded"}
 
 
-def small_lake(spark, tmp_path, rows):
+def small_lake(spark, tmp_path, rows, entities=("houses", "rooms")):
     """Houses and rooms files for each version, loaded with a mapping that the test may change."""
     mapping = load_mappings(Path(__file__).parent)["pms_delta"]
-    mapping["entities"] = {k: v for k, v in mapping["entities"].items() if k in ("houses", "rooms")}
+    mapping["entities"] = {k: v for k, v in mapping["entities"].items() if k in entities}
     for version, text in rows.items():
         folder = tmp_path / "landing" / "pms_delta" / version
         folder.mkdir(parents=True)
@@ -103,3 +103,34 @@ def test_a_conflict_reports_the_version_that_is_really_used(spark, tmp_path):
     used = silver.latest(silver.good(log)).first().record_id
     found = {r.record_id: (r.outcome, r.reasons) for r in silver.outcomes(log, "unit").collect()}
     assert used == "b" and found == {"b": ("applied", []), "a": ("quarantined", ["conflicting_version"])}
+
+
+def test_a_sealed_value_is_held_back_and_never_used_as_data(spark, tmp_path):
+    lake, mapping = small_lake(spark, tmp_path, {"1": room(1)}, entities=("houses",))
+    lake.silver()
+    mapping["entities"]["rooms"] = load_mappings(Path(__file__).parent)["pms_delta"]["entities"]["rooms"]  # mapped too late
+    assert lake.silver()["unit"].count() == 0
+    (row,) = lake.read("silver/quarantine").collect()
+    assert set(row.reasons) == {"sealed_key", *(f"sealed_value:{c}" for c in (
+        "property_id", "unit_number", "unit_type", "sqft", "is_model"))}
+
+
+def test_a_lease_without_a_positive_term_is_held_back(spark):
+    mapping = load_mappings(Path(__file__).parent)["pms_delta"]
+    text = {"version": "1", "written": "2025-01-31", "house": "TC", "room": "1", "a": "20250105", "b": "20260104",
+            "rent": "1000", "free": "0", "t": "n", "s": "20250102"}
+    rows = [(term, "f", "pms_delta", "lets", "upsert", {**text, "let": f"L{term}", "m": term}) for term in ("12", "0", "-1")]
+    bronze = spark.createDataFrame(rows, "record_id string, file_hash string, source string, entity string, op string, "
+                                         "payload map<string,string>")
+    found = {r.record_id: (r.term_months, r.reasons) for r in normalize(bronze, mapping, "lets").collect()}
+    bad = (None, ["bad_value:term_months"])
+    assert found == {"12": (12, []), "0": bad, "-1": bad}
+
+
+def test_only_the_same_entity_can_correct_a_bad_record(spark):
+    """A lease and a unit can both be called 7. A good unit says nothing about the lease."""
+    held = [(e, "s", e, "7", "s|7", 1, "quarantined", ["bad_value:x"]) for e in ("lets", "rooms")]
+    results = spark.createDataFrame(held, "record_id string, source string, raw_entity string, raw_key string, key string, "
+                                          "seq bigint, outcome string, reasons array<string>")
+    good = spark.createDataFrame([("rooms", "s|7", 2)], "raw_entity string, key string, seq bigint")
+    assert {r.raw_entity: r.status for r in silver.quarantine(results, good).collect()} == {"lets": "open", "rooms": "corrected"}

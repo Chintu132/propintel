@@ -32,7 +32,9 @@ def local_spark():
                .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
                .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
                # Short jobs: the JVM's slower, deeper compiler would cost more than it saves.
-               .config("spark.driver.extraJavaOptions", "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC")
+               .config("spark.driver.extraJavaOptions", "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC "
+                       # That compiler gets only 48 MB for its output by default, and a full load can fill it.
+                       "-XX:ReservedCodeCacheSize=256m")
                .config("spark.driver.memory", "1200m").config("spark.sql.shuffle.partitions", "4")
                .config("spark.databricks.delta.snapshotPartitions", "1").config("spark.ui.enabled", "false")
                .config("spark.sql.session.timeZone", "UTC").config("spark.sql.debug.maxToStringFields", "0"))
@@ -126,8 +128,9 @@ class Lakehouse:
     def _new_versions(self, entity):
         """Normalise the Bronze files this table has not seen under the current mapping, and log the versions.
 
-        When a mapping changes, that entity's rows are read again from Bronze, so a corrected code or a newly
-        mapped entity also applies to files that were loaded long ago."""
+        When a mapping changes, that entity's rows are read again from Bronze, so a corrected code also
+        applies to files that were loaded long ago. Fields that no mapping mentioned at the time were sealed, so rows
+        that need them are held back as `sealed_value`."""
         table, bronze = f"silver/log/{entity}", self.read("bronze/records")
         feeds = [(mapping, raw) for mapping in self.mappings.values()
                  for raw, spec in mapping["entities"].items() if spec["to"] == entity]
@@ -181,7 +184,7 @@ class Lakehouse:
             results = results.unionByName(silver.outcomes(
                 self.read(f"silver/log/{entity}"), entity, orphans.get(entity)))
         self.save(results, "silver/record_outcomes")
-        logs = [silver.good(self.read(f"silver/log/{entity}")).select("key", "seq") for entity in entities]
+        logs = [silver.good(self.read(f"silver/log/{entity}")).select("raw_entity", "key", "seq") for entity in entities]
         self.save(silver.quarantine(self.read("silver/record_outcomes"), reduce(lambda a, b: a.union(b), logs)),
                   "silver/quarantine")
         self.save(silver.drift(bronze, self.mappings), "silver/schema_drift")

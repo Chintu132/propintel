@@ -31,7 +31,7 @@ $used = ($running.spec.containers[0].env | Where-Object name -eq "PROPINTEL_DB_N
 if (-not $used) { throw "The running release has no PROPINTEL_DB_NAME, so its AI spending can't be carried over." }
 if ($used -eq $Database) { throw "The running release already uses $Database. Choose a new name." }
 
-# 1. Load the data into a new database and carry over AI spending, so the caps still hold. The running release keeps its own.
+# 1. Load the data into a new database and carry over AI spending and proposed actions, so the caps still hold. The running release keeps its own.
 $env:PROPINTEL_DB_NAME = $Database
 try { python -m data.seed --reset-demo --create-database --keep-ai-records-from $used } finally { Remove-Item Env:PROPINTEL_DB_NAME }
 Assert-Ok "Loading the data"
@@ -48,10 +48,10 @@ foreach ($path in "/health", "/api/catalog", "/api/watchlist", "/api/triage/summ
     Write-Host "OK $path"
 }
 
-# 3. Copy the AI spending once more, to include what the running release spent in the meantime. Then move the traffic.
+# 3. Copy the AI spending and proposed actions once more, to include what happened in the meantime. Then move the traffic.
 $env:PROPINTEL_DB_NAME = $Database
 try { python -m data.seed --keep-ai-records-from $used } finally { Remove-Item Env:PROPINTEL_DB_NAME }
-Assert-Ok "Copying the AI spending"
+Assert-Ok "Copying the AI spending and proposed actions"
 gcloud run services update-traffic $Service --region $Region --to-revisions "$($new.revisionName)=100"
 if ($LASTEXITCODE -ne 0) { throw "Moving traffic failed. Check it with: gcloud run services describe $Service --region $Region" }
 Write-Host "Released $($new.revisionName). To roll back:"

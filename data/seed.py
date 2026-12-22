@@ -120,8 +120,13 @@ def create_database(base_dsn, name):
         conn.execute("GRANT USAGE ON SCHEMA analytics TO propintel_reader")
 
 
+ACTION = "proposal_id, session_id, created_at, source, action, property_id, month, evidence_ids, status, decided_at"
+
+
 def keep_ai_records(base_dsn, old, new):
-    """Copy AI spending, today's question counts and pinned answers, so a release can't reset the spending caps."""
+    """Copy AI spending, today's question counts, pinned answers, and proposed actions with their audit history.
+
+    A release then can't reset the spending caps or lose a decision. It can run again to pick up what changed since."""
     base = psycopg.conninfo.conninfo_to_dict(base_dsn)
     connect = lambda name: psycopg.connect(psycopg.conninfo.make_conninfo(**{**base, "dbname": name}), connect_timeout=15)
     with connect(old) as source, connect(new) as target:
@@ -132,7 +137,20 @@ def keep_ai_records(base_dsn, old, new):
         names = ("trace_id, session_id, created_at, question, status, answer_markdown, evidence::text, chart::text, "
                  "follow_ups::text, steps::text, usage::text, pinned_at")
         pinned = source.execute(f"SELECT {names} FROM app.ai_turns WHERE pinned_at IS NOT NULL").fetchall()
+        # Releases from before the approvals feature have no such tables.
+        actions, audit = [], []
+        if source.execute("SELECT to_regclass('ops.action_audit') IS NOT NULL").fetchone()[0]:
+            source.execute("LOCK TABLE ops.proposed_action, ops.action_audit IN SHARE MODE")  # both tables from the same moment
+            actions = source.execute(f"SELECT {ACTION} FROM ops.proposed_action").fetchall()
+            audit = source.execute("SELECT proposal_id, event, session_id, at FROM ops.action_audit ORDER BY audit_id").fetchall()
         with target.cursor() as cur:
+            cur.executemany(f"INSERT INTO ops.proposed_action ({ACTION}) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                            "ON CONFLICT (proposal_id) DO UPDATE SET status = excluded.status, decided_at = excluded.decided_at "
+                            "WHERE proposed_action.status = 'proposed'", actions)
+            # An event happens at most once per proposal, so a second copy adds only the new ones.
+            cur.executemany("INSERT INTO ops.action_audit (proposal_id, event, session_id, at) SELECT %s, %s, %s, %s "
+                            "WHERE NOT EXISTS (SELECT 1 FROM ops.action_audit WHERE proposal_id = %s AND event = %s)",
+                            [(*row, row[0], row[1]) for row in audit])
             cur.executemany(
                 "INSERT INTO app.ai_budget (period_kind, period_start, spent_micro) VALUES (%s, %s, %s) "
                 "ON CONFLICT (period_kind, period_start) DO UPDATE "
@@ -142,7 +160,7 @@ def keep_ai_records(base_dsn, old, new):
                 "SET questions = greatest(ai_session_usage.questions, excluded.questions)", usage)
             cur.executemany(f"INSERT INTO app.ai_turns ({names.replace('::text', '')}) "
                             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING", pinned)
-    print(f"Kept {len(budget)} AI budget rows and {len(pinned)} pinned answers from {old}")
+    print(f"Kept {len(budget)} AI budget rows, {len(pinned)} pinned answers and {len(actions)} proposed actions from {old}")
 
 
 def main():
@@ -152,7 +170,7 @@ def main():
                         help="Create the database named by PROPINTEL_DB_NAME next to the one in "
                              "PROPINTEL_ADMIN_DSN (if missing), then load the data into it.")
     parser.add_argument("--keep-ai-records-from", metavar="DATABASE",
-                        help="Copy AI spending and pinned answers from this database into the one named by PROPINTEL_DB_NAME.")
+                        help="Copy AI spending, pinned answers and proposed actions from this database into the one named by PROPINTEL_DB_NAME.")
     args = parser.parse_args()
     if not args.reset_demo and (args.create_database or not args.keep_ai_records_from):
         parser.error("add --reset-demo to rebuild the demo data")

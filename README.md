@@ -68,7 +68,7 @@ More detail: [architecture](ARCHITECTURE.md), [data dictionary](docs/data-dictio
 
 - The data, tickets, businesses and property systems are invented. Results on real tickets would probably be lower.
 - The ticket labels were written and checked by AI, not by property staff.
-- The triage result is the fourth scoring run on the same test set. The first caught 44 of 56 emergencies. The rules and training data were then widened without reading the missed tickets, but a new test set would be a fairer check.
+- The triage result is the fifth scoring run on the same test set. The first caught 44 of 56 emergencies. The rules and training data were then widened without reading the missed tickets, but a new test set would be a fairer check.
 - A third of the tickets that weren't emergencies were still marked urgent. That is the price of missing none in this test.
 - "Gap to peer median" shows the size of a difference. It is not a promise of savings.
 - Approving an action only records the decision. Nothing outside the app changes.

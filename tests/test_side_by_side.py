@@ -82,6 +82,55 @@ def test_a_release_keeps_ai_spending_and_pinned_answers(local_database, tables, 
             conn.execute(f"DROP DATABASE IF EXISTS {new}")
 
 
+def test_a_release_keeps_proposed_actions_and_their_audit_history(local_database, tables):
+    admin = psycopg.conninfo.make_conninfo(**local_database, user="propintel_admin", password="propintel-local-admin")
+    old, new = "propintel_side_old", "propintel_side_new"
+    at = lambda name: psycopg.conninfo.make_conninfo(admin, dbname=name)
+    first, second, session = (f"00000000-0000-4000-8000-0000000000b{n}" for n in "123")
+
+    def add(conn, proposal, action):
+        conn.execute("INSERT INTO ops.proposed_action (proposal_id, session_id, source, action, property_id, month, evidence_ids) "
+                     "VALUES (%s, %s, 'person', %s, 'cedar-commons', '2026-06', '{ev-1}')", (proposal, session, action))
+        conn.execute("INSERT INTO ops.action_audit (proposal_id, event, session_id) VALUES (%s, 'proposed', %s)", (proposal, session))
+
+    def approve(conn, proposal):
+        conn.execute("UPDATE ops.proposed_action SET status = 'approved', decided_at = now() WHERE proposal_id = %s", (proposal,))
+        conn.execute("INSERT INTO ops.action_audit (proposal_id, event, session_id) VALUES (%s, 'approved', %s)", (proposal, session))
+
+    def everything(name):
+        with psycopg.connect(at(name)) as conn:
+            return (conn.execute("SELECT * FROM ops.proposed_action ORDER BY proposal_id").fetchall(),
+                    conn.execute("SELECT proposal_id, event, session_id, at FROM ops.action_audit ORDER BY audit_id").fetchall())
+
+    def drop():
+        with psycopg.connect(admin, autocommit=True) as conn:
+            for name in (old, new):
+                conn.execute(f"DROP DATABASE IF EXISTS {name}")
+
+    drop()
+    try:
+        for name in (old, new):
+            create_database(admin, name)
+            with psycopg.connect(at(name)) as conn:
+                seed(conn, tables)
+        with psycopg.connect(at(old)) as conn:
+            add(conn, first, "a")
+            approve(conn, first)
+            add(conn, second, "b")
+        keep_ai_records(admin, old, new)
+        assert everything(new) == everything(old)
+        with psycopg.connect(at(old)) as conn:
+            approve(conn, second)  # a visitor decides while the new release is being checked
+        keep_ai_records(admin, old, new)
+        assert everything(new) == everything(old) and len(everything(new)[1]) == 4
+        with psycopg.connect(at(old)) as conn:
+            conn.execute("DROP SCHEMA ops CASCADE")  # like a release from before approvals existed
+        keep_ai_records(admin, old, new)
+        assert len(everything(new)[0]) == 2
+    finally:
+        drop()
+
+
 def test_a_bad_connection_string_is_never_printed(monkeypatch, capsys):
     from data import seed as module
     monkeypatch.setenv("PROPINTEL_ADMIN_DSN", "postgresql://owner:top-secret@host:notaport/db?bad")

@@ -39,11 +39,11 @@ When a release changes the data, load it into a new database on the same server 
 PROPINTEL_ADMIN_DSN='...current database...' PROPINTEL_DB_NAME=propintel_v3 python -m data.seed --reset-demo --create-database --keep-ai-records-from propintel_v2
 ```
 
-This creates `propintel_v3` (if missing) with the same logins and grants, loads the data into it, and copies the AI spending counts and pinned answers from `propintel_v2`, so a release can't reset the spending caps. It refuses to run against the database the admin connection string points at. Then deploy the new revision with `PROPINTEL_DB_NAME=propintel_v3` and no traffic, check it on its own URL, and move traffic to it. The reader and writer connection strings stay as they are; `PROPINTEL_DB_NAME` only swaps the database name in them.
+This creates `propintel_v3` (if missing) with the same logins and grants, loads the data into it, and copies the AI spending counts, pinned answers and proposed actions with their audit history from `propintel_v2`, so a release can't reset the spending caps. It refuses to run against the database the admin connection string points at. Then deploy the new revision with `PROPINTEL_DB_NAME=propintel_v3` and no traffic, check it on its own URL, and move traffic to it. The reader and writer connection strings stay as they are; `PROPINTEL_DB_NAME` only swaps the database name in them.
 
 ### One command (PowerShell)
 
-`scripts/release.ps1` does the steps above: it loads a new database, deploys a revision without traffic, checks six addresses on it, copies the AI spending once more, and only then moves the traffic. It stops at the first failure and leaves the running release alone.
+`scripts/release.ps1` does the steps above: it loads a new database, deploys a revision without traffic, checks six addresses on it, copies the AI spending and proposed actions once more, and only then moves the traffic. Anything a visitor does in the few seconds between that last copy and the move stays in the old database. It stops at the first failure and leaves the running release alone.
 
 ```powershell
 $env:PROPINTEL_ADMIN_DSN = '...current database, owner login...'

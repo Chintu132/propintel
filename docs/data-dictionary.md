@@ -39,3 +39,14 @@ Currency is US dollars. Nothing is known after 2026-06-30: later notices and ren
 | `decided_by`, `confidence`, `reason` | A safety rule, the trained model or the LLM, how sure it was, and why |
 
 The demo inbox is sorted by the rules and the trained model only. Results on 200 test tickets, false alarms included, are in [the triage report](../eval/reports/triage.md).
+
+## Actions and AI records (`ops`)
+
+The app's writer role can add to these tables. The read-only role cannot see them.
+
+| Table | One row per |
+| --- | --- |
+| `ops.proposed_action` | Drafted action: community, month, evidence ids, status and the anonymous browser session that owns it |
+| `ops.action_audit` | Event on a draft (proposed, approved, rejected). Rows can be added but not changed |
+| `ops.ai_run` | Question to the AI analyst: outcome, failed number checks and cost. No question text |
+| `ops.ai_call` | Model or tool call: name, milliseconds and error code |

@@ -7,9 +7,10 @@ import * as property from "./property.js";
 import * as ask from "./ask.js";
 import * as report from "./report.js";
 import * as triage from "./triage.js";
+import * as health from "./health.js";
 
-const ROUTES = { portfolio, property, triage, ask, report };
-const TITLES = { portfolio: "Portfolio", property: "Community", triage: "Triage", ask: "Ask", report: "Report" };
+const ROUTES = { portfolio, property, triage, ask, report, health };
+const TITLES = { portfolio: "Portfolio", property: "Community", triage: "Triage", ask: "Ask", report: "Report", health: "AI Health" };
 const main = document.getElementById("main");
 let renderCount = 0;
 

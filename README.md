@@ -64,6 +64,8 @@ The Triage page sorts 3,000 synthetic resident tickets. Fixed safety rules mark 
 
 Each community page compares the community with its five closest peers and lists what to do first, with the arithmetic. The [peer stability report](eval/reports/peers.md) shows how much the peer groups move when something is taken away.
 
+The AI analyst and any [MCP client](docs/mcp.md) share one set of read-only tools. The analyst can draft an action, but only a person can approve it, and approval only records the decision. The AI Health page shows speed, cost against the caps and failed checks.
+
 ## API
 
 | Endpoint | Purpose |
@@ -78,6 +80,9 @@ Each community page compares the community with its five closest peers and lists
 | `GET /api/property/{id}` | One community: KPIs, trends, unit mix, expirations, make-ready queue |
 | `GET /api/expirations` | Leases ending in the next 30, 60 or 90 days |
 | `POST /api/ask` | Ask the AI analyst a question |
+| `GET`, `POST /api/proposals` | Proposed actions in this browser session, or draft one |
+| `POST /api/proposals/{id}/decision` | Approve or reject a draft once |
+| `GET /api/ai-health` | Latency, cost against the caps, failures and the latest evaluation |
 | `GET /health` | Database readiness |
 
 ## Tech stack

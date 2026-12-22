@@ -8,13 +8,15 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app import health
 from app.agent import Agent, build_system_prompt
 from app.analytics import BY_ID, AnalyticsError, Unavailable
 from app.budget import AIConfig, Budget, BudgetUnavailable
 from app.model_client import ModelFailure, open_model
+from app.proposals import ProposalError, Proposals
 
 DETAIL_KEYS = ("findings", "contributors", "summary", "portfolio", "trend", "unit_mix", "expirations",
-               "make_ready_queue", "property", "total_groups", "note")
+               "make_ready_queue", "property", "total_groups", "note", "total", "by_property", "community", "no_action_needed")
 EMPTY_USAGE = {"model_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
 
 
@@ -170,17 +172,20 @@ class AskService:
             await self._give_back(session_id)
             return self._unavailable("unavailable", "The AI analyst could not be reached just now. The deterministic "
                                      "analyses below still work.", question)
+        await asyncio.to_thread(self._record, result)
         evidence = [public_evidence(r) for r in result.evidence]
         usage = result.usage.as_dict()
         if result.status in ("answered", "tables_only"):
             trace_id = uuid4()
             await asyncio.to_thread(self._store, trace_id, session_id, question, result, evidence, result.chart,
                                     result.follow_ups)
+            proposal = await asyncio.to_thread(self._propose, session_id, result.draft)
             # "answered" means every number in the text passed the grounding check; "tables_only" means
             # the text was dropped and only the exact tool results are shown.
             return {"mode": "live", "status": result.status, "answer_markdown": result.answer_markdown, "message": None,
                     "evidence": evidence, "chart": result.chart, "follow_ups": result.follow_ups, "usage": usage,
-                    "trace_id": str(trace_id), "suggestions": []}
+                    "trace_id": str(trace_id), "suggestions": [],
+                    **({"proposal": proposal} if proposal else {})}
         await self._give_back(session_id)
         if result.status == "budget_exhausted":
             payload = self._unavailable("budget_exhausted", "The AI analyst has used its budget for now. Here is the "
@@ -191,6 +196,21 @@ class AskService:
                                         "deterministic analyses below still work.", question, evidence)
         payload["usage"] = usage
         return payload
+
+    def _record(self, result):
+        try:
+            health.record(self.settings.writer_dsn, result)
+        except psycopg.Error:
+            pass  # a missing health record must never cost the user their answer
+
+    def _propose(self, session_id, draft):
+        if draft is None:
+            return None
+        try:
+            return Proposals(self.settings.writer_dsn).create(
+                session_id, "agent", draft["action"], draft["property_id"], draft["month"], draft["evidence_ids"])
+        except ProposalError:
+            return None
 
     async def _give_back(self, session_id):
         try:

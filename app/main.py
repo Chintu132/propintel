@@ -2,17 +2,19 @@ from pathlib import Path
 
 from uuid import UUID, uuid4
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import triage
+from app import health as ai_records, triage
 from app.analytics import Analytics, AnalyticsError, Unavailable
 from app.config import Settings
 from app.ask import AskService
 from app.db import database_ready
 from app.recordings import pinned
-from app.schemas import Question, Ticket
+from app.proposals import ProposalError, Proposals
+from app.schemas import Decision, NewProposal, Question, Ticket
 
 
 ASSETS = Path(__file__).parent
@@ -46,6 +48,23 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
             raise HTTPException(422, str(error)) from None
         except Unavailable:
             raise HTTPException(503, "The synthetic data is unavailable.") from None
+
+    def session_of(request, response):
+        """The visitor's anonymous session id, set as a cookie the first time."""
+        try:
+            session_id = UUID(request.cookies.get(SESSION_COOKIE, ""))
+        except ValueError:
+            session_id = uuid4()
+        response.set_cookie(
+            SESSION_COOKIE, str(session_id), max_age=7 * 86400, httponly=True, samesite="lax",
+            secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+        return session_id
+
+    def logged(work):
+        try:
+            return work(Proposals(config.writer_dsn))
+        except ProposalError as error:
+            raise HTTPException(error.status, str(error)) from None
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -147,14 +166,35 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
     @app.post("/api/ask")
     async def ask(body: Question, request: Request, response: Response):
         """Always answers with a mode: live, unavailable, budget_exhausted or session_limit."""
+        return await asking.ask(session_of(request, response), body.question)
+
+    @app.get("/api/proposals")
+    def my_proposals(request: Request, response: Response):
+        session_id = session_of(request, response)
+        return {"rows": logged(lambda log: log.mine(session_id))}
+
+    @app.post("/api/proposals")
+    def propose(body: NewProposal, request: Request, response: Response):
+        """Draft a recommended action. The evidence comes from the server, never from the browser."""
+        plan = answer("recommended_actions", property_id=body.property_id, month=body.month)
+        if body.action not in [row["action"] for row in plan["rows"]]:
+            raise HTTPException(422, "That action is not recommended for this community and month.")
+        session_id = session_of(request, response)
+        return logged(lambda log: log.create(session_id, "person", body.action, plan["args"]["property_id"], body.month,
+                                             [plan["evidence_id"]]))
+
+    @app.post("/api/proposals/{proposal_id}/decision")
+    def decide(proposal_id: UUID, body: Decision, request: Request, response: Response):
+        """Records the decision. Nothing outside this app is changed."""
+        session_id = session_of(request, response)
+        return logged(lambda log: log.decide(session_id, proposal_id, body.decision))
+
+    @app.get("/api/ai-health")
+    def ai_health():
         try:
-            session_id = UUID(request.cookies.get(SESSION_COOKIE, ""))
-        except ValueError:
-            session_id = uuid4()
-        response.set_cookie(
-            SESSION_COOKIE, str(session_id), max_age=7 * 86400, httponly=True, samesite="lax",
-            secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
-        return await asking.ask(session_id, body.question)
+            return ai_records.summary(config.writer_dsn, asking.budget)
+        except psycopg.Error:
+            raise HTTPException(503, "The AI health data is unavailable.") from None
 
     @app.get("/api/ask/status")
     def ask_status():

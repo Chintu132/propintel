@@ -4,6 +4,7 @@ import { h, api, post, monthLabel, select, field, loading, clear, uid } from "./
 import { state, metric } from "./data.js";
 import { renderMarkdown } from "./md.js";
 import { drawChart, monthLabels, SERIES } from "./charts.js";
+import { proposalCard, myProposals } from "./proposals.js";
 import { runAnalysis, matchAnalysis, describe, changedSpec, specFromPath } from "./analyses.js";
 
 const MODES = {
@@ -24,6 +25,7 @@ const NOTES = {
 const SOURCE_NAMES = {
   metrics: "Metrics", rank: "Ranking", trend: "Trend", compare: "Comparison", what_changed: "What changed",
   watchlist: "Needs attention", property_profile: "Community profile", upcoming_expirations: "Lease expirations", catalog: "Catalog",
+  triage_summary: "Ticket triage", peer_group: "Peer group", recommended_actions: "Recommended actions",
 };
 
 const STARTERS = () => {
@@ -89,6 +91,7 @@ function build() {
       if (spec) drawChart(holder, spec); else holder.remove();
     }
     if (response.evidence && response.evidence.length) node.append(evidenceBlock(response.evidence));
+    if (response.proposal) node.append(h("h4", { text: "Proposed action" }), proposalCard(response.proposal));
     if (mode in NOTES) node.append(fallbackBlock(question, response.suggestions));
     const chips = followUps(response.follow_ups);
     if (chips) node.append(chips);
@@ -162,14 +165,16 @@ function build() {
 
   const status = h("span", { class: "badge mode analysis", id: "ask-status", role: "status", text: "Checking AI status" });
   const recorded = h("section", { class: "card", hidden: true });
+  const proposed = h("section", { class: "card", id: "my-proposals", hidden: true });
   const box = h("div", { class: "ask-layout" },
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Ask PropIntel" }), h("p", { class: "muted", text: "Plain-English questions about the Northwind Residential portfolio." })), status),
     intro,
     h("section", { class: "card" }, h("h2", { class: "sr-only", text: "Conversation" }), thread,
       h("div", { class: "starters" }, h("p", { class: "small muted", text: "Suggested questions" }), starters), composer),
-    recorded, analysisPanel(analyse, controls));
+    proposed, recorded, analysisPanel(analyse, controls));
 
   loadStatus(status);
+  myProposals(proposed);
   loadRecorded(recorded, (item) => {
     if (busy) return;
     addUser(item.question);

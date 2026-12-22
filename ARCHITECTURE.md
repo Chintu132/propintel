@@ -12,9 +12,17 @@ flowchart LR
     API --> App[(App tables: AI budget and answered turns)]
 ```
 
-All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate writer role can reach only the `app` schema (the AI budget, per-session question counts and answered turns); it cannot read the analytics views.
+All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate writer role can reach the `app` schema (the AI budget, per-session question counts and answered turns) and four tables in `ops` (proposed actions, their audit log and AI timings). It cannot read the analytics views or the tickets.
 
 Every result holds its rows, the definitions of the metrics used, the dataset identity and an evidence id. The evidence id is a hash of the function name, the validated arguments, the dataset and the rows, so the same question on the same data always gives the same id.
+
+## Tools, actions and AI records
+
+`app/tools.py` defines each analytics tool once. The analyst's tool list and the [MCP server](docs/mcp.md) are built from it. The analyst's prompt and tool list are 14.9 KB together (13.1 KB before the triage, peer and action tools were added), against a limit of 48 KB for a whole request.
+
+The analyst may draft one action with its answer. The code keeps the draft only if the action is on the allow-list (the playbook in `app/peers.py`) and it cites evidence from this question about that community. A person then approves or rejects it. A decision can be made once, and only from the browser session that owns the draft. Approval is recorded in `ops.action_audit`, which the app can add to but not change. Nothing outside the app happens.
+
+Each question records its outcome, cost and the time of every model and tool call. It stores no question text and no session id, so the AI Health page can be public.
 
 ## Metrics
 

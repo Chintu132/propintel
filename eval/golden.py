@@ -57,3 +57,16 @@ def appears(text, shown):
     import re
     pattern = r"(?<![\d.,$])" + re.escape(shown) + r"(?![\d])"
     return re.search(pattern, text.replace(" ", " ")) is not None
+
+
+def problems(entry, shown, status, text, draft=None):
+    """Why an answer fails this question (an empty list means it passes)."""
+    out = [] if status == "answered" else [f"status {status}"]
+    out += [f"missing {number}" for number in shown if not appears(text, number)]
+    low = text.lower()
+    out += [f"must not say '{phrase}'" for phrase in entry.get("must_not", []) if phrase.lower() in low]
+    if entry.get("says_any") and not any(phrase in low.replace("\u2019", "'") for phrase in entry["says_any"]):
+        out.append("does not say what it cannot do")
+    if entry.get("proposes", None) != (draft or {}).get("action"):
+        out.append(f"proposed {(draft or {}).get('action')}")
+    return out

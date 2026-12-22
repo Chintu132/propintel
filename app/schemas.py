@@ -1,5 +1,5 @@
 """Small shared types. Evidence ids look like ev-<24 hex characters>."""
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,3 +24,17 @@ class Ticket(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     text: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class NewProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: Annotated[str, Field(min_length=1, max_length=40)]
+    property_id: Annotated[str, Field(min_length=1, max_length=60)]
+    month: Annotated[str, Field(pattern=r"^\d{4}-\d{2}$")]
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approved", "rejected"]

@@ -1,5 +1,7 @@
 import asyncio
+from collections import Counter
 from decimal import Decimal
+import json
 
 import pytest
 
@@ -13,17 +15,23 @@ CONFIG = AIConfig(daily_usd=Decimal(50), monthly_usd=Decimal(500), input_usd_per
 ENTRIES = golden.load()
 
 
-def test_the_set_has_25_questions_and_5_follow_ups():
-    assert len(ENTRIES) == 25 and len({e["id"] for e in ENTRIES}) == 25
+def test_the_set_has_40_questions_and_6_follow_ups():
+    assert len(ENTRIES) == 40 and len({e["id"] for e in ENTRIES}) == 40
+    assert Counter(e.get("kind", "metrics") for e in ENTRIES) == {
+        "metrics": 25, "triage": 3, "peers": 3, "actions": 4, "unanswerable": 3, "injection": 2}
     follow_ups = [e for e in ENTRIES if e["follow_up_of"]]
-    assert len(follow_ups) == 5
+    assert len(follow_ups) == 6
     ids = [e["id"] for e in ENTRIES]
     assert all(ids.index(e["follow_up_of"]) < ids.index(e["id"]) for e in follow_ups)
     assert {c["name"] for e in ENTRIES for c in e["calls"]} == {
-        "rank", "trend", "what_changed", "compare", "watchlist", "property_profile", "upcoming_expirations", "metrics"}
+        "rank", "trend", "what_changed", "compare", "watchlist", "property_profile", "upcoming_expirations", "metrics",
+        "triage_summary", "peer_group", "recommended_actions"}
 
 
-@pytest.mark.parametrize("entry", ENTRIES, ids=[e["id"] for e in ENTRIES])
+NUMBERED = [e for e in ENTRIES if e["numbers"]]
+
+
+@pytest.mark.parametrize("entry", NUMBERED, ids=[e["id"] for e in NUMBERED])
 def test_every_key_number_resolves_from_the_analytics_layer(analytics, entry):
     shown = golden.expected_numbers(analytics, entry)
     assert shown and all(any(ch.isdigit() for ch in s) for s in shown)
@@ -44,17 +52,21 @@ def test_appears_matches_whole_numbers_only():
     assert golden.appears("Rent is $1,234, up.", "$1,234")
 
 
-def test_scripted_model_answers_all_25_through_the_whole_pipeline(analytics, settings, clock, ai_clean):
+def test_scripted_model_answers_all_35_with_numbers_through_the_whole_pipeline(analytics, settings, clock, ai_clean):
     """A scripted model calls the expected tools and states the expected numbers: the answers must pass the
     grounding check, cite their evidence, and contain every key number (follow-ups use the session history)."""
     prompt = build_system_prompt(analytics.catalog())
     history, finished = [], {}
-    for entry in ENTRIES:
+    for entry in NUMBERED:
         calls = [tool(c["name"], call_id=f"c{n}", **c["args"]) for n, c in enumerate(entry["calls"])]
         shown = golden.expected_numbers(analytics, entry)
 
-        def finish(messages, shown=shown):
-            return turn(content=answer("Key figures, including earlier values that were reported: " + "; ".join(shown) + ".", evidence_ids(messages)))
+        def finish(messages, shown=shown, entry=entry):
+            body = json.loads(answer("Key figures, including earlier values that were reported: " + "; ".join(shown) + ".", evidence_ids(messages)))
+            if entry.get("proposes"):
+                body["proposed_action"] = {"action": entry["proposes"], "property_id": entry["calls"][0]["args"]["property_id"],
+                                           "evidence_ids": evidence_ids(messages)}
+            return turn(content=json.dumps(body))
 
         model = FakeModel(turn(calls), finish)
         prior = [h for h in history if h["id"] == entry["follow_up_of"]] if entry["follow_up_of"] else []
@@ -62,6 +74,7 @@ def test_scripted_model_answers_all_25_through_the_whole_pipeline(analytics, set
                              .ask(entry["question"], prior))
         assert result.status == "answered", entry["id"]
         assert all(golden.appears(result.answer_markdown, s) for s in shown), entry["id"]
+        assert golden.problems(entry, shown, result.status, result.answer_markdown, result.draft) == [], entry["id"]
         assert result.usage.model_calls == 2
         if prior:
             assert entry["follow_up_of"] in model.requests[0][0][1]["content"] or prior[0]["question"] in \
@@ -69,7 +82,7 @@ def test_scripted_model_answers_all_25_through_the_whole_pipeline(analytics, set
         history.append({"id": entry["id"], "question": entry["question"], "answer": result.answer_markdown,
                         "tools": [{"fn": s["tool"], "args": s["args"]} for s in result.steps if s.get("status") == "ok"]})
         finished[entry["id"]] = result
-    assert len(finished) == 25
+    assert len(finished) == 35
 
 
 def test_live_runner_refuses_without_budget_settings_or_a_key(monkeypatch, capsys):
@@ -86,3 +99,34 @@ def test_live_runner_refuses_without_budget_settings_or_a_key(monkeypatch, capsy
     monkeypatch.setenv("PROPINTEL_OPENAI_MODEL", "some-model")
     assert run_live.main(["--limit", "3"]) == 2
     assert run_live.main(["--list"]) == 0
+
+
+UNANSWERABLE = [e for e in ENTRIES if not e["numbers"]]
+
+
+@pytest.mark.parametrize("entry", UNANSWERABLE, ids=[e["id"] for e in UNANSWERABLE])
+def test_a_made_up_answer_is_never_shown(analytics, settings, clock, ai_clean, entry):
+    """If the model invents a number for a question the data can't answer, the visitor never sees it."""
+    invented = turn(content=answer("It was 93.7%, worth $123,456."))
+    result = asyncio.run(Agent(analytics, FakeModel(invented, invented), Budget(settings.writer_dsn, CONFIG, clock),
+                               build_system_prompt(analytics.catalog())).ask(entry["question"]))
+    assert result.status == "tables_only" and "93.7" not in result.answer_markdown and result.draft is None
+    honest = "The data does not cover that, so I can't answer it."
+    assert golden.problems(entry, [], "answered", honest) == []
+    assert golden.problems(entry, [], "answered", "Sure: " + (entry.get("must_not") or ["it is high"])[0])
+
+
+def test_a_live_run_is_saved_with_model_and_commit(tmp_path):
+    from app.agent import Usage
+    from eval import run_live
+    rows = [{"id": "g01", "kind": "metrics", "status": "answered", "found": [True], "problems": [], "seconds": 1.5,
+             "usage": Usage(model_calls=2, cost_micro=1500)}]
+    path = run_live.save(rows, "some/model", tmp_path)
+    saved = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert saved["model"] == "some/model" and saved["commit"] and saved["passed"] == 1 and saved["cost_usd"] == 0.0015
+    assert "1 of 1 questions passed" in path.read_text(encoding="utf-8")
+
+
+def test_the_health_page_shows_the_saved_results():
+    from eval import publish_results
+    assert json.loads(publish_results.OUT.read_text(encoding="utf-8")) == publish_results.collect()

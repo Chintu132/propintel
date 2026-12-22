@@ -85,7 +85,7 @@ def test_ties_and_missing_values_are_handled():
 def test_the_stability_report_is_current(analytics):
     result = peer_stability.stability(*peer_stability.inputs(analytics))
     assert peer_stability.report(result) == peer_stability.REPORT.read_text(encoding="utf-8")
-    assert result["community"][0] >= 0.9
+    assert result["own_peer_cases"] >= 25 and result["own_peer"][0] >= 0.85 and result["own_peer"][1] >= 0.85
 
 
 def test_partners_fit_the_action_and_are_near(analytics):
@@ -93,6 +93,32 @@ def test_partners_fit_the_action_and_are_near(analytics):
     assert got["rows"] and all(r["category"] in PLAYS["make_ready_backlog"].partners and r["miles"] <= 15 for r in got["rows"])
     assert [r["miles"] for r in got["rows"]] == sorted(r["miles"] for r in got["rows"])
     assert "invented" in got["note"]
+
+
+def test_no_unrelated_partner_is_suggested(analytics):
+    assert analytics.local_partners(property_id="summit-view")["rows"] == []  # cutting concessions needs no vendor
+    assert analytics.local_partners(property_id="aspen-ridge")["rows"]
+
+
+def test_every_month_gives_sensible_actions(analytics):
+    for index, month in enumerate(analytics.catalog()["months"]):
+        rows = analytics.recommended_actions(month=month)["rows"]
+        assert len(rows) <= 12, month
+        for row in rows:
+            assert row["gap"] >= PLAYS[row["action"]].min_gap and 0 < row["gap_usd"] < 100_000
+            if row["action"] == "renewal_pricing":
+                assert f"over {min(3, index + 1)} month" in row["arithmetic"]
+
+
+def test_a_gap_that_could_be_chance_is_not_an_action():
+    def community(rate, decided):
+        row = {p.metric: 0 for p in peers.PLAYBOOK} | {"avg_market_rent": 1000, "new_leases": 0, "renewal_conversion_3m_pct": rate}
+        row["parts"] = {m: (0, 100) for m in peers.PLAY_METRICS} | {"renewal_conversion_3m_pct": (0, decided)}
+        return row
+    group = [community(55, 60)] * 5
+    assert peers.actions(community(40, 13), group) == []
+    assert [a["action"] for a in peers.actions(community(35, 69), group)] == ["renewal_pricing"]
+    assert peers.actions(community(35, 69), group[:2]) == []
 
 
 def test_the_api(settings):

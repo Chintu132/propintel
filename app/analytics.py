@@ -956,7 +956,7 @@ class Analytics:
 
             def plan(pid):
                 group = [p["property_id"] for p in peers.nearest(facts, pid)]
-                return group, peers.actions(numbers[pid], [numbers[p] for p in group])
+                return group, peers.actions(numbers[pid], [numbers[p] for p in group], min(3, cat.months.index(month) + 1))
 
             used = _metrics([p.metric for p in peers.PLAYBOOK])
             note = ("Gap to peer median. It shows the size of a difference, not money that will be saved. Some gaps are monthly "
@@ -986,7 +986,8 @@ class Analytics:
             pid = _resolve_scope(cat, Scope(level="property", ids=[args.property_id])).ids[0]
             month = _month(cat, args.month, "month", cat.latest)
             facts, numbers = self._building_facts(cur, cat, month), self._action_inputs(cur, cat, month)
-            plan = peers.actions(numbers[pid], [numbers[p["property_id"]] for p in peers.nearest(facts, pid)])
+            plan = peers.actions(numbers[pid], [numbers[p["property_id"]] for p in peers.nearest(facts, pid)],
+                                 min(3, cat.months.index(month) + 1))
             rows = peers.partners(pid, cat.properties[pid]["city"], [a["action"] for a in plan])
             return _finish(cat, "local_partners", {"property_id": pid, "month": _label(month)}, rows, [],
                            note="A demo with invented businesses and map positions. No real location service is used.")

@@ -228,6 +228,9 @@ def test_community_page_and_report_show_actions(page, base_url):
     assert page.locator("#prop-peers tbody tr").count() == 6
     page.goto(f"{base_url}/#/property/aspen-ridge")
     page.wait_for_selector("#prop-actions .ok-banner")
+    page.goto(f"{base_url}/#/property/willow-creek-flats")
+    page.select_option(".page-head select >> nth=1", "2026-01")
+    page.wait_for_function("document.querySelector('#prop-actions')?.innerText.includes('flags above still need a look')")
     page.goto(f"{base_url}/#/report")
     page.wait_for_selector("#report-actions table")
     with page.expect_download() as download:

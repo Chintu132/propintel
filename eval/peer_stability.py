@@ -24,18 +24,23 @@ def stability(facts, numbers):
     def compare(pid, group, expected):
         return len(set(group) & set(expected)) / len(expected), top(pid, group) == top(pid, base[pid])
 
-    community, features = [], {}
+    community, own_peer, features = [], [], {}
     for gone in ids:
         rest = {p: f for p, f in facts.items() if p != gone}
         for pid in rest:  # the lost peer itself has to be replaced, so only the others are expected to stay
             group = [r["property_id"] for r in peers.nearest(rest, pid)]
-            community.append(compare(pid, group, [p for p in base[pid] if p != gone]))
-    for gone in peers.FEATURES:
-        kept = [f for f in peers.FEATURES if f != gone]
-        features[peers.FEATURES[gone][0]] = [
+            result = compare(pid, group, [p for p in base[pid] if p != gone])
+            community.append(result)
+            if gone in base[pid] and top(pid, base[pid]):
+                own_peer.append(result)
+    drops = {peers.FEATURES[f][0]: [f] for f in peers.FEATURES if not f.startswith("share_")}
+    drops["unit mix (all four shares)"] = [f for f in peers.FEATURES if f.startswith("share_")]
+    for name, gone in drops.items():
+        kept = [f for f in peers.FEATURES if f not in gone]
+        features[name] = [
             compare(pid, [r["property_id"] for r in peers.nearest(facts, pid, kept)], base[pid]) for pid in ids]
     share = lambda rows: (mean(r[0] for r in rows), mean(r[1] for r in rows), min(r[0] for r in rows))
-    return {"community": share(community), "features": {k: share(v) for k, v in features.items()}}
+    return {"community": share(community), "own_peer": share(own_peer), "own_peer_cases": len(own_peer), "features": {k: share(v) for k, v in features.items()}}
 
 
 def inputs(analytics):
@@ -52,10 +57,12 @@ def report(result):
         "Each community has five peers, chosen by class, age, size, market rent and unit mix. This table takes one thing away and "
         "matches again. Written by `python -m eval.peer_stability` for the latest month of synthetic data.", "",
         "| Taken away | Peers that stay, average | Peers that stay, worst case | Top action unchanged |", "| --- | --- | --- | --- |",
-        line("One community at a time", result["community"]), *(line(k[0].upper() + k[1:], v) for k, v in result["features"].items()), "",
+        line("Any one community", result["community"]),
+        line("One of its own peers, for communities with an action", result["own_peer"]), *(line(k[0].upper() + k[1:], v) for k, v in result["features"].items()), "",
         "When a community is taken away, only the other peers are expected to stay. The worst case is the least stable community.", "",
-        "With 24 communities the fourth and fifth peers are often close calls. The peer median is used, not the average, so one "
-        "swapped peer rarely changes an action.", ""])
+        f"The second row is the fairest test: {result['own_peer_cases']} cases where a community that has an action loses a peer. The first "
+        "row looks better because most removals don't touch the peer group. Size matters most, so treat a group built mainly on size with care.",
+        ""])
 
 
 def main():

@@ -11,6 +11,7 @@ from pathlib import Path
 from statistics import mean, median, pstdev
 
 PEER_COUNT = 5
+MIN_PEERS = 3  # a median of fewer values says little
 MIX = ("studio", "1BR", "2BR", "3BR")
 # Feature: (label, weight). The four unit mix shares move together, so they count for half each.
 FEATURES = {"class_rank": ("class", 1.0), "year_built": ("age", 1.0), "units": ("size", 1.0), "market_rent": ("market rent", 1.0),
@@ -66,7 +67,7 @@ PLAYBOOK = [
          "Compare recent renewal increases with the peers' and rework the offers that are still open.", ("moving and relocation",)),
     Play("collections_follow_up", "Follow up on unpaid rent", "delinquency_pct", True, 2.0, 0,
          "Call the oldest balances first, agree payment plans and check that notices go out on time.", ("rent assistance",)),
-    Play("concession_use", "Cut back concessions", "concession_rate_pct", True, 25.0, 3,
+    Play("concession_use", "Cut back concessions", "concession_rate_pct", True, 25.0, 5,
          "Check which offers are still needed at today's occupancy and end the rest.", ()),
     Play("lease_ready_homes", "Lease the vacant ready homes", "vacant_ready_units", True, 2.0, 3,
          "Check pricing, photos and tour follow-up for the homes that are ready but not leased.",
@@ -83,9 +84,16 @@ def _homes(value):
     return f"{value:.1f}".removesuffix(".0")
 
 
-def actions(mine, peers):
+def _noise(rate, count):
+    """Two standard errors of a percentage, in points: a smaller gap could be chance."""
+    share = rate / 100
+    return 200 * math.sqrt(share * (1 - share) / count) if count else math.inf
+
+
+def actions(mine, peers, months=3):
     """Actions for one community, largest dollar gap first. Empty when nothing is far enough from the peers.
 
+    `months` is how many months the three-month renewal rate really covers (fewer at the start of the data).
     `mine` and each peer hold the metric values plus `parts`, their numerators and denominators."""
     rent, out = mine["avg_market_rent"], []
     for play in PLAYBOOK:
@@ -95,7 +103,7 @@ def actions(mine, peers):
             return 100 * row[play.metric] / row["parts"]["avg_market_rent"][1] if per_home else row[play.metric]
 
         value, others = level(mine), [level(p) for p in peers if level(p) is not None]
-        if value is None or not others:
+        if value is None or len(others) < MIN_PEERS:
             continue
         middle = median(others)
         gap = value - middle if play.higher_is_worse else middle - value
@@ -109,15 +117,17 @@ def actions(mine, peers):
         elif play.id == "renewal_pricing":
             homes = gap / 100 * base
             dollars = homes * rent
-            sums = (f"{value:.1f}% renewed over three months, peer median {middle:.1f}%. {gap:.1f} points of {base} decided leases = "
-                    f"{_homes(homes)} homes x {_dollars(rent)} market rent = {_dollars(dollars)} a month.")
+            sums = (f"{value:.1f}% renewed over {months} month{'s' if months > 1 else ''}, peer median {middle:.1f}%. {gap:.1f} points of {base} decided leases = "
+                    f"{_homes(homes)} homes x {_dollars(rent)} market rent = {_dollars(dollars)} a month. "
+                    "Some of those homes may have been leased again since.")
         else:
             homes = None
             dollars = gap / 100 * base
             what = {"collections_follow_up": "rent charged this month", "concession_use": "monthly rent on new leases"}[play.id]
             sums = (f"{value:.1f}% here, peer median {middle:.1f}%. {gap:.1f} points of {_dollars(base)} {what} = {_dollars(dollars)}.")
         behind = homes if homes is not None else mine["new_leases"] if play.id == "concession_use" else play.min_homes
-        if gap < play.min_gap or behind < play.min_homes:
+        smallest = max(play.min_gap, _noise(middle, base)) if play.id == "renewal_pricing" else play.min_gap
+        if gap < smallest or behind < play.min_homes:
             continue
         out.append({"action": play.id, "title": play.title, "metric": play.metric, "value": round(value, 2),
                     "peer_median": round(middle, 2), "gap": round(gap, 2), "gap_homes": None if homes is None else round(homes, 1),
@@ -141,7 +151,9 @@ def position(pid, city):
 def partners(pid, city, play_ids, limit=5):
     """Invented businesses that fit the recommended actions, nearest first."""
     places = _places()
-    wanted = [c for play in PLAYBOOK if play.id in play_ids for c in play.partners] or ["resident events", "local employer"]
+    wanted = [c for play in PLAYBOOK if play.id in play_ids for c in play.partners]
+    if not play_ids:  # nothing to fix, so suggest something pleasant
+        wanted = ["resident events", "local employer"]
     here, found = position(pid, city), []
     for shop in places["businesses"]:
         far = math.dist(here, shop["at"])

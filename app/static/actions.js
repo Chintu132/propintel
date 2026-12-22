@@ -7,9 +7,11 @@ const usd = (value) => fmt(value, "usd");
 
 export function actionsCard(id, month) {
   const box = h("div", {});
-  section(box, () => Promise.all([api("actions", { property_id: id, month }), api(`partners/${id}`, { month })]), (target, [plan, shops]) => {
+  section(box, () => Promise.all([api("actions", { property_id: id, month }), api(`partners/${id}`, { month }), api("watchlist", { month })]), (target, [plan, shops, watch]) => {
+    const flagged = watch.rows.some((r) => r.property_id === id);
     target.append(plan.no_action_needed
-      ? h("p", { class: "ok-banner", text: "No action needed. Nothing here is far enough from the peer group." })
+      ? (flagged ? h("p", { class: "state empty", text: "No gap to the peer group is large enough for an action, but the flags above still need a look." })
+        : h("p", { class: "ok-banner", text: "No action needed. Nothing here is far enough from the peer group." }))
       : h("ol", { class: "action-list" }, plan.rows.map((a) => h("li", {},
         h("div", { class: "flag-head" }, h("strong", { text: a.title }), h("span", { class: "pill medium", text: `${usd(a.gap_usd)} gap to peer median` })),
         h("p", { text: a.step }), h("p", { class: "muted small", text: a.arithmetic })))),

@@ -4,6 +4,7 @@ This proves that its table functions fit together and give the same Gold as the 
 prove that the bundle deploys: the decorators, Auto Loader, secrets, masks and row filters are not exercised.
 """
 from pathlib import Path
+import shutil
 import sys
 import types
 
@@ -38,7 +39,10 @@ def test_the_databricks_tables_equal_the_local_gold(spark, small, ordered, tmp_p
     fake.table = fake.materialized_view = register
     monkeypatch.setitem(sys.modules, "pyspark.pipelines", fake)
     monkeypatch.setattr(pyspark, "pipelines", fake, raising=False)
-    landing = small["landing"].as_posix()
+    shutil.copytree(small["landing"], tmp_path / "landing")
+    (tmp_path / "landing" / "pms_unknown" / "2025-01-31").mkdir(parents=True)  # a system nobody has mapped yet
+    (tmp_path / "landing" / "pms_unknown" / "2025-01-31" / "doors.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    landing = (tmp_path / "landing").as_posix()
     spark.conf.set("propintel.functions", "c.s")
     spark.conf.set("propintel.landing", landing)
     keys = Keys.from_env()
@@ -65,6 +69,8 @@ def test_the_databricks_tables_equal_the_local_gold(spark, small, ordered, tmp_p
             assert a.count() == b.count() > 0
             assert a.exceptAll(b).count() == 0 and b.exceptAll(a).count() == 0
         assert spark.table("silver_record_outcomes").count() == spark.table("bronze_records").count()
+        assert [r.file for r in spark.table("bronze_skipped_files").collect()] == ["pms_unknown/2025-01-31/doors.csv"]
+        assert spark.table("bronze_records").where("source = 'pms_unknown'").count() == 0
         assert spark.table("silver_quarantine").count() >= ordered.read("silver/quarantine").count() > 0
         assert not [f for f in spark.table("silver_lease_history").columns if "token" in f]
     finally:

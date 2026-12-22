@@ -8,14 +8,19 @@ Set PROPINTEL_ADMIN_DSN to use a full connection string (for a hosted database).
 Without it the local development database is used.
 """
 import argparse
+from functools import lru_cache
+import hashlib
 import os
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 
+from app import triage
 from app.config import dsn_from_env
+from data import tickets as inbox
 from data.generate import IDENTITY, TABLES, fingerprint, generate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +44,32 @@ def run_file(connection, name):
     connection.execute((ROOT / "sql" / name).read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def sorted_tickets():
+    """The synthetic inbox after triage by the rules and the trained model. No LLM is used here."""
+    rows = []
+    for t in inbox.tickets():
+        d = triage.classify(t["text"])
+        month_end = (t["opened_on"].replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        rows.append((t["id"], t["property_id"], t["opened_on"], month_end, triage.redact(t["text"]), d.category, d.topic,
+                     d.urgent, d.queue, d.decided_by, d.confidence, d.reason))
+    return rows
+
+
+def load_tickets(connection):
+    """Replace the demo inbox. Other ops tables are left alone."""
+    run_file(connection, "006_ops.sql")
+    rows = sorted_tickets()
+    mark = hashlib.sha256(repr(rows).encode()).hexdigest()[:16]
+    if connection.execute("SELECT identity, fingerprint FROM ops.ticket_set").fetchall() == [(inbox.IDENTITY, mark)]:
+        return
+    connection.execute("TRUNCATE ops.ticket, ops.ticket_set")
+    with connection.cursor().copy("COPY ops.ticket FROM STDIN") as writer:
+        for row in rows:
+            writer.write_row(row)
+    connection.execute("INSERT INTO ops.ticket_set (identity, fingerprint) VALUES (%s, %s)", (inbox.IDENTITY, mark))
+
+
 def seed(connection, tables=None):
     """Rebuild the analytics tables and views, then load the data."""
     tables = tables or generate()
@@ -58,6 +89,7 @@ def seed(connection, tables=None):
         )
         run_file(connection, "003_semantic_views.sql")
         run_file(connection, "005_ai_budget.sql")
+        load_tickets(connection)
     connection.execute("ANALYZE")
 
 

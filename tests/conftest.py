@@ -78,9 +78,10 @@ def demo_data(local_database, tables):
 @pytest.fixture(scope="session", autouse=True)
 def ai_schema(local_database, demo_data):
     """Make sure the AI tables exist (the script is safe to run again)."""
-    from data.seed import ROOT
+    from data.seed import ROOT, load_tickets
     with closing(psycopg.connect(_admin_dsn(local_database))) as connection:
         connection.execute((ROOT / "sql" / "005_ai_budget.sql").read_text(encoding="utf-8"))
+        load_tickets(connection)
         connection.commit()
 
 

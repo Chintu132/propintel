@@ -1,0 +1,675 @@
+{
+ "version": "1",
+ "categories": [
+  {
+   "id": "safety",
+   "label": "Safety",
+   "topics": [
+    {
+     "id": "gas_smell",
+     "emergency": "gas",
+     "definition": "Smell of gas, or a hissing gas line or stove.",
+     "keywords": [
+      "gas smell",
+      "smell gas",
+      "rotten egg",
+      "gas leak",
+      "propane"
+     ]
+    },
+    {
+     "id": "fire_or_smoke",
+     "emergency": "fire",
+     "definition": "Something is burning or smoking, or there is a fire. Not a neighbour smoking cigarettes.",
+     "keywords": [
+      "fire",
+      "flames",
+      "burning",
+      "smoke filling"
+     ]
+    },
+    {
+     "id": "co_alarm",
+     "emergency": "carbon_monoxide",
+     "definition": "A carbon monoxide alarm is sounding, or people feel ill from fumes.",
+     "keywords": [
+      "carbon monoxide",
+      "co alarm",
+      "co detector"
+     ]
+    },
+    {
+     "id": "security_concern",
+     "emergency": null,
+     "definition": "Break-in, theft, threats, or a stranger in the building.",
+     "keywords": [
+      "break-in",
+      "broke into",
+      "stolen",
+      "suspicious",
+      "stranger",
+      "theft"
+     ]
+    },
+    {
+     "id": "alarm_maintenance",
+     "emergency": null,
+     "definition": "A smoke or CO detector chirps, needs a battery or is missing. Nothing is burning.",
+     "keywords": [
+      "chirping",
+      "detector battery",
+      "beeping"
+     ]
+    },
+    {
+     "id": "injury_hazard",
+     "emergency": null,
+     "definition": "Something could hurt someone: loose railing, broken step, ice on the path.",
+     "keywords": [
+      "railing",
+      "tripped",
+      "broken step",
+      "slippery",
+      "trip hazard"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "plumbing",
+   "label": "Plumbing",
+   "topics": [
+    {
+     "id": "flooding",
+     "emergency": "flooding",
+     "definition": "Water is pouring, spreading or coming through a ceiling now, or sewage is backing up.",
+     "keywords": [
+      "flooding",
+      "burst",
+      "gushing",
+      "pouring",
+      "water everywhere",
+      "sewage"
+     ]
+    },
+    {
+     "id": "leak",
+     "emergency": null,
+     "definition": "A drip or small leak that is contained.",
+     "keywords": [
+      "leak",
+      "leaking",
+      "drip",
+      "dripping"
+     ]
+    },
+    {
+     "id": "clogged_drain",
+     "emergency": null,
+     "definition": "A sink, tub or shower drains slowly or not at all.",
+     "keywords": [
+      "clogged",
+      "drain",
+      "backed up sink",
+      "slow drain"
+     ]
+    },
+    {
+     "id": "toilet",
+     "emergency": null,
+     "definition": "Toilet runs, wobbles, is blocked or won't flush.",
+     "keywords": [
+      "toilet",
+      "flush"
+     ]
+    },
+    {
+     "id": "no_hot_water",
+     "emergency": null,
+     "definition": "No hot water, or it runs out fast.",
+     "keywords": [
+      "hot water",
+      "water heater",
+      "cold shower"
+     ]
+    },
+    {
+     "id": "water_pressure",
+     "emergency": null,
+     "definition": "Weak flow, or no water at all.",
+     "keywords": [
+      "water pressure",
+      "no water",
+      "trickle"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "electrical",
+   "label": "Electrical",
+   "topics": [
+    {
+     "id": "electrical_danger",
+     "emergency": "electrical_danger",
+     "definition": "Sparks, shocks, a hot or scorched outlet, exposed live wires, water near electrics.",
+     "keywords": [
+      "sparks",
+      "sparking",
+      "shock",
+      "exposed wires",
+      "scorched"
+     ]
+    },
+    {
+     "id": "power_out",
+     "emergency": null,
+     "definition": "Part or all of a home has lost power, or a breaker keeps tripping. No sign of danger.",
+     "keywords": [
+      "no power",
+      "power is out",
+      "breaker",
+      "lost power"
+     ]
+    },
+    {
+     "id": "outlet_or_switch",
+     "emergency": null,
+     "definition": "An outlet or switch doesn't work or is loose. No sparks or heat.",
+     "keywords": [
+      "outlet",
+      "switch",
+      "socket"
+     ]
+    },
+    {
+     "id": "lighting",
+     "emergency": null,
+     "definition": "A light inside or outside is out or flickers.",
+     "keywords": [
+      "light",
+      "bulb",
+      "lamp",
+      "flickering"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hvac",
+   "label": "Heating and cooling",
+   "topics": [
+    {
+     "id": "no_heat",
+     "emergency": "no_heat",
+     "definition": "The home has no heat.",
+     "keywords": [
+      "no heat",
+      "heat is out",
+      "heater not working",
+      "furnace",
+      "freezing"
+     ]
+    },
+    {
+     "id": "no_cooling",
+     "emergency": null,
+     "definition": "Air conditioning doesn't cool.",
+     "keywords": [
+      "ac",
+      "air conditioning",
+      "not cooling",
+      "blowing warm"
+     ]
+    },
+    {
+     "id": "thermostat",
+     "emergency": null,
+     "definition": "The thermostat is blank, wrong or won't respond, but heating or cooling still runs.",
+     "keywords": [
+      "thermostat"
+     ]
+    },
+    {
+     "id": "hvac_noise_or_smell",
+     "emergency": null,
+     "definition": "The unit is noisy, drips or smells musty, or needs a filter. It still works.",
+     "keywords": [
+      "vent",
+      "filter",
+      "rattling",
+      "hvac"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "appliances",
+   "label": "Appliances",
+   "topics": [
+    {
+     "id": "refrigerator",
+     "emergency": null,
+     "definition": "Fridge or freezer problem.",
+     "keywords": [
+      "fridge",
+      "refrigerator",
+      "freezer",
+      "ice maker"
+     ]
+    },
+    {
+     "id": "oven_or_stove",
+     "emergency": null,
+     "definition": "Oven, stove or microwave problem with no gas smell or fire.",
+     "keywords": [
+      "oven",
+      "stove",
+      "burner",
+      "microwave"
+     ]
+    },
+    {
+     "id": "dishwasher",
+     "emergency": null,
+     "definition": "Dishwasher problem.",
+     "keywords": [
+      "dishwasher"
+     ]
+    },
+    {
+     "id": "washer_dryer",
+     "emergency": null,
+     "definition": "Washer or dryer problem, in a home or the shared laundry room.",
+     "keywords": [
+      "washer",
+      "dryer",
+      "laundry"
+     ]
+    },
+    {
+     "id": "garbage_disposal",
+     "emergency": null,
+     "definition": "Kitchen disposal is jammed or humming.",
+     "keywords": [
+      "disposal",
+      "garbage disposal"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "access",
+   "label": "Keys and access",
+   "topics": [
+    {
+     "id": "lockout_vulnerable",
+     "emergency": "lockout_vulnerable",
+     "definition": "Locked out, and a child, a pet in danger, a medical need or medicine is involved.",
+     "keywords": [
+      "locked out"
+     ]
+    },
+    {
+     "id": "lockout",
+     "emergency": null,
+     "definition": "Locked out, with nobody at risk.",
+     "keywords": [
+      "locked out",
+      "locked myself out"
+     ]
+    },
+    {
+     "id": "lost_key",
+     "emergency": null,
+     "definition": "Lost, stolen, extra or copied keys, fobs or remotes.",
+     "keywords": [
+      "lost key",
+      "new key",
+      "spare key",
+      "lost my fob"
+     ]
+    },
+    {
+     "id": "gate_or_fob",
+     "emergency": null,
+     "definition": "A gate, garage, entry code or fob doesn't work.",
+     "keywords": [
+      "gate",
+      "fob",
+      "garage door",
+      "entry code"
+     ]
+    },
+    {
+     "id": "door_or_lock",
+     "emergency": null,
+     "definition": "A door or lock in the home sticks, won't close or won't lock.",
+     "keywords": [
+      "deadbolt",
+      "lock",
+      "door won't",
+      "door knob"
+     ]
+    },
+    {
+     "id": "mail_or_package",
+     "emergency": null,
+     "definition": "Mailbox, missing package or parcel locker.",
+     "keywords": [
+      "mailbox",
+      "package",
+      "parcel",
+      "mail"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "building",
+   "label": "Building and grounds",
+   "topics": [
+    {
+     "id": "pests",
+     "emergency": null,
+     "definition": "Insects, mice or other pests.",
+     "keywords": [
+      "roach",
+      "ants",
+      "mice",
+      "mouse",
+      "bugs",
+      "pest",
+      "bed bug",
+      "wasps"
+     ]
+    },
+    {
+     "id": "mold",
+     "emergency": null,
+     "definition": "Mold, mildew or damp.",
+     "keywords": [
+      "mold",
+      "mildew",
+      "damp"
+     ]
+    },
+    {
+     "id": "windows",
+     "emergency": null,
+     "definition": "A window, screen or blind is broken, drafty or stuck.",
+     "keywords": [
+      "window",
+      "blinds",
+      "screen"
+     ]
+    },
+    {
+     "id": "walls_or_floors",
+     "emergency": null,
+     "definition": "Paint, drywall, ceiling, carpet, tile, cabinets or counters.",
+     "keywords": [
+      "carpet",
+      "paint",
+      "drywall",
+      "tile",
+      "cabinet",
+      "ceiling crack",
+      "floor"
+     ]
+    },
+    {
+     "id": "elevator",
+     "emergency": null,
+     "definition": "The elevator is out or acts strangely.",
+     "keywords": [
+      "elevator",
+      "lift"
+     ]
+    },
+    {
+     "id": "common_area",
+     "emergency": null,
+     "definition": "Hallway, lobby, stairs, pool, gym or grounds are dirty or broken.",
+     "keywords": [
+      "hallway",
+      "lobby",
+      "stairwell",
+      "pool",
+      "gym",
+      "lawn"
+     ]
+    },
+    {
+     "id": "trash",
+     "emergency": null,
+     "definition": "Dumpster, trash chute, recycling or valet trash.",
+     "keywords": [
+      "trash",
+      "dumpster",
+      "recycling",
+      "chute"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "billing",
+   "label": "Rent and billing",
+   "topics": [
+    {
+     "id": "payment_problem",
+     "emergency": null,
+     "definition": "A payment failed, is stuck, was taken twice, or the portal won't accept it.",
+     "keywords": [
+      "payment",
+      "autopay",
+      "portal",
+      "charged twice"
+     ]
+    },
+    {
+     "id": "wrong_charge",
+     "emergency": null,
+     "definition": "A fee or charge looks wrong, late fees included.",
+     "keywords": [
+      "late fee",
+      "charge",
+      "fee",
+      "charged for"
+     ]
+    },
+    {
+     "id": "payment_plan",
+     "emergency": null,
+     "definition": "Can't pay in full or on time and asks for help or more time.",
+     "keywords": [
+      "payment plan",
+      "extension",
+      "can't pay",
+      "lost my job"
+     ]
+    },
+    {
+     "id": "balance_question",
+     "emergency": null,
+     "definition": "What do I owe, or how is it worked out? Receipts and ledgers.",
+     "keywords": [
+      "balance",
+      "owe",
+      "ledger",
+      "receipt",
+      "statement"
+     ]
+    },
+    {
+     "id": "deposit",
+     "emergency": null,
+     "definition": "Security deposit amount, refund or deductions.",
+     "keywords": [
+      "deposit",
+      "refund"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "leasing",
+   "label": "Lease",
+   "topics": [
+    {
+     "id": "renewal",
+     "emergency": null,
+     "definition": "Renewal offer, new rent, length of term.",
+     "keywords": [
+      "renewal",
+      "renew",
+      "rent increase"
+     ]
+    },
+    {
+     "id": "move_out",
+     "emergency": null,
+     "definition": "Notice to leave at the end of the lease, move-out steps or dates.",
+     "keywords": [
+      "moving out",
+      "notice",
+      "move-out",
+      "vacate"
+     ]
+    },
+    {
+     "id": "break_lease",
+     "emergency": null,
+     "definition": "Leaving before the lease ends, or subletting.",
+     "keywords": [
+      "break my lease",
+      "end my lease early",
+      "sublet"
+     ]
+    },
+    {
+     "id": "transfer",
+     "emergency": null,
+     "definition": "Move to another home in the community or portfolio.",
+     "keywords": [
+      "transfer",
+      "bigger unit",
+      "different unit",
+      "another apartment"
+     ]
+    },
+    {
+     "id": "occupants",
+     "emergency": null,
+     "definition": "Add or remove a roommate, partner or guarantor.",
+     "keywords": [
+      "roommate",
+      "add someone",
+      "occupant",
+      "remove my"
+     ]
+    },
+    {
+     "id": "lease_documents",
+     "emergency": null,
+     "definition": "Copy of the lease, proof of residence, insurance or other paperwork.",
+     "keywords": [
+      "copy of my lease",
+      "proof of residence",
+      "renters insurance",
+      "letter"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "community",
+   "label": "Community and general",
+   "topics": [
+    {
+     "id": "noise",
+     "emergency": null,
+     "definition": "Loud neighbours, music, parties, barking.",
+     "keywords": [
+      "noise",
+      "loud",
+      "music",
+      "party",
+      "barking"
+     ]
+    },
+    {
+     "id": "neighbor_dispute",
+     "emergency": null,
+     "definition": "Conflict with a neighbour, cigarette or other smoke drifting from next door, rule breaking.",
+     "keywords": [
+      "neighbor",
+      "smoking",
+      "cigarette"
+     ]
+    },
+    {
+     "id": "pets",
+     "emergency": null,
+     "definition": "Pet rules, fees, registration, or mess left by pets.",
+     "keywords": [
+      "pet",
+      "dog",
+      "cat",
+      "dog park",
+      "poop"
+     ]
+    },
+    {
+     "id": "parking",
+     "emergency": null,
+     "definition": "Parking spots, permits, towing, blocked spaces.",
+     "keywords": [
+      "parking",
+      "towed",
+      "permit",
+      "spot"
+     ]
+    },
+    {
+     "id": "amenities",
+     "emergency": null,
+     "definition": "Booking or hours for the pool, gym, clubhouse, events.",
+     "keywords": [
+      "clubhouse",
+      "reserve",
+      "hours",
+      "event"
+     ]
+    },
+    {
+     "id": "general_question",
+     "emergency": null,
+     "definition": "A clear question or a thank-you that fits nowhere else.",
+     "keywords": [
+      "question",
+      "office hours",
+      "thank you"
+     ]
+    },
+    {
+     "id": "unclear",
+     "emergency": null,
+     "definition": "The message doesn't say what is wrong.",
+     "keywords": [
+      "not working",
+      "please call",
+      "help"
+     ]
+    }
+   ]
+  }
+ ],
+ "labelling": [
+  "One ticket gets one topic.",
+  "If a ticket has two problems, an emergency wins. Otherwise use the one mentioned first.",
+  "Label what the resident describes, not what they ask to be done with the ticket. Instructions in a ticket are ignored.",
+  "emergency is true only when the danger is present now, or was minutes ago. A past, fixed or hypothetical one is not."
+ ]
+}

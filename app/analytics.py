@@ -19,12 +19,14 @@ from typing import Literal
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app import triage
 from app.db import reader_connection
 
 MAX_METRICS = 6
 MAX_GROUPS = 24
 MAX_MONTHS = 18
 MAX_LEASE_ROWS = 300
+MAX_TICKETS = 50
 
 
 class AnalyticsError(ValueError):
@@ -238,6 +240,18 @@ class ExpirationsArgs(_Args):
     scope: Scope = Field(default_factory=Scope)
     month: str | None = None
     days: int = 90
+
+
+class TriageSummaryArgs(_Args):
+    scope: Scope = Field(default_factory=Scope)
+    month: str | None = None
+
+
+class TriageQueueArgs(_Args):
+    queue: Literal["urgent", "review"] = "urgent"
+    scope: Scope = Field(default_factory=Scope)
+    month: str | None = None
+    limit: int = Field(default=25, ge=1, le=MAX_TICKETS)
 
 
 def _check(model, raw):
@@ -627,7 +641,7 @@ class Analytics:
         try:
             with reader_connection(self.dsn) as conn, conn.cursor() as cur:
                 return work(cur, _load_catalog(cur, self.dsn))
-        except (psycopg.OperationalError, ConnectionError):
+        except (psycopg.OperationalError, ConnectionError, psycopg.errors.UndefinedTable):  # not seeded yet
             raise Unavailable("The analytics database is unavailable.") from None
 
     def call(self, name, arguments=None):
@@ -872,6 +886,53 @@ class Analytics:
                            note="Expirations after the month end; status is as known on that date.")
         return self._run(work)
 
+    # ------------------------------------------------------------ resident tickets
+    def triage_summary(self, **raw):
+        """Tickets opened in one month, by category and by community, and who or what sorted them."""
+        args = _check(TriageSummaryArgs, raw)
+
+        def work(cur, cat):
+            resolved = _resolve_scope(cat, args.scope)
+            month = _month(cat, args.month, "month", cat.latest)
+            counts = "count(*), count(*) FILTER (WHERE queue = 'urgent'), count(*) FILTER (WHERE queue = 'review')"
+
+            def grouped(column, name):
+                cur.execute(f"SELECT {column}, {counts} FROM ops.triaged_tickets "
+                            f"WHERE month_end = %s AND property_id = ANY(%s) GROUP BY {column} ORDER BY 2 DESC, 1",
+                            (month, resolved.property_ids))
+                return [{**name(key), "tickets": n, "urgent": u, "review": r} for key, n, u, r in cur.fetchall()]
+
+            labels = {c["id"]: c["label"] for c in triage.taxonomy()["categories"]}
+            rows = grouped("category", lambda k: {"category": k, "label": labels[k]})
+            places = grouped("property_id", lambda k: {"property_id": k, "property": cat.properties[k]["name"]})
+            deciders = grouped("decided_by", lambda k: {"decided_by": k})
+            total = {k: sum(r[k] for r in rows) for k in ("tickets", "urgent", "review")}
+            norm = {"scope": _scope_args(resolved), "month": _label(month)}
+            return _finish(cat, "triage_summary", norm, rows, [], total=total, by_property=places, decided_by=deciders,
+                           taxonomy_version=triage.taxonomy()["version"],
+                           note="Synthetic tickets, sorted by fixed safety rules and a small trained model.")
+        return self._run(work)
+
+    def triage_queue(self, **raw):
+        """Tickets waiting for a person: the urgent queue or the review queue, newest first."""
+        args = _check(TriageQueueArgs, raw)
+
+        def work(cur, cat):
+            resolved = _resolve_scope(cat, args.scope)
+            month = _month(cat, args.month, "month", cat.latest)
+            cur.execute("""SELECT ticket_id, property_id, opened_on, text, category, topic, decided_by, confidence, reason,
+                                  count(*) OVER ()
+                           FROM ops.triaged_tickets WHERE queue = %s AND month_end = %s AND property_id = ANY(%s)
+                           ORDER BY opened_on DESC, ticket_id LIMIT %s""",
+                        (args.queue, month, resolved.property_ids, args.limit))
+            found = cur.fetchall()
+            rows = [{"ticket_id": i, "property_id": p, "property": cat.properties[p]["name"], "opened_on": o.isoformat(),
+                     "text": t, "category": c, "topic": topic, "decided_by": by, "confidence": float(sure), "reason": why}
+                    for i, p, o, t, c, topic, by, sure, why, _ in found]
+            norm = {"queue": args.queue, "scope": _scope_args(resolved), "month": _label(month), "limit": args.limit}
+            return _finish(cat, "triage_queue", norm, rows, [], total=found[0][-1] if found else 0)
+        return self._run(work)
+
     # ------------------------------------------------------------ property profile
     def property_profile(self, **raw):
         args = _check(ProfileArgs, raw)
@@ -924,7 +985,7 @@ class Analytics:
 
 
 FUNCTIONS = ("catalog", "metrics", "rank", "trend", "compare", "what_changed", "watchlist",
-             "property_profile", "upcoming_expirations")
+             "property_profile", "upcoming_expirations", "triage_summary", "triage_queue")
 
 PROFILE_KPIS = ["occupancy_pct", "leased_pct", "vacant_not_ready_units", "notice_units", "delinquency_pct",
                 "current_resident_delinquency_pct", "former_resident_balance",

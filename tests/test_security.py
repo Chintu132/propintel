@@ -23,6 +23,9 @@ def test_reader_can_read_the_reviewed_views(settings):
     "SELECT * FROM analytics.fact_ledger_month",
     "SELECT * FROM analytics.dim_unit",
     "SELECT * FROM app.ai_turns",
+    "SELECT * FROM ops.ticket",
+    "DELETE FROM ops.triaged_tickets",
+    "CREATE TABLE ops.evil (a int)",
     "CREATE TEMP TABLE t (a int)",
 ])
 def test_reader_cannot_write_or_see_base_tables(settings, statement):

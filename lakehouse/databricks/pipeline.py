@@ -39,13 +39,19 @@ def new_files():
             .where("path NOT LIKE '%manifest.json'"))
 
 
+def landed():
+    """New files with their path inside the landing folder, and whether their top folder has a mapping."""
+    landing = spark.conf.get("propintel.landing")  # noqa: F821
+    return (new_files().select(F.expr(f"substring(path, instr(path, '{landing}') + {len(landing) + 1})").alias("file"),
+                               "content", F.sha2("content", 256).alias("file_hash"))
+            .withColumn("mapped", F.substring_index("file", "/", 1).isin(list(MAPPINGS))))
+
+
 def parsed():
-    mappings, secret, landing = MAPPINGS, keys(), spark.conf.get("propintel.landing")  # noqa: F821
+    mappings, secret = MAPPINGS, keys()
     read = F.udf(lambda file, content: [json.dumps(r) for r in parse_file(
         file, bytes(content), mappings[file.split("/")[0]], secret)], "array<string>")
-    files = new_files().select(F.expr(f"substring(path, instr(path, '{landing}') + {len(landing) + 1})").alias("file"),
-                               "content", F.sha2("content", 256).alias("file_hash"))
-    return (files.select("file", "file_hash", F.explode(read("file", "content")).alias("r"))
+    return (landed().where("mapped").select("file", "file_hash", F.explode(read("file", "content")).alias("r"))
             .withColumn("r", F.from_json("r", RECORD)))
 
 
@@ -53,6 +59,11 @@ def parsed():
           schema=f"token STRING, kind STRING, ciphertext STRING MASK {FUNCTIONS}.contact_mask")
 def restricted_contacts():
     return parsed().select(F.explode("r.contacts").alias("c")).select("c.*")
+
+
+@dp.table(name="bronze_skipped_files", comment="Files in a folder that has no mapping. They are listed here and not read.")
+def bronze_skipped_files():
+    return landed().where("NOT mapped").select("file", "file_hash", F.current_timestamp().alias("seen_at"))
 
 
 @dp.table(name="bronze_records", comment="Every raw record once per file, contact fields already replaced by tokens.")

@@ -41,10 +41,17 @@ def redact(text):
 # ---------------------------------------------------------------- 2. safety rules
 
 # Said to be absent: "no smoke", "don't smell gas", "nothing is on fire". Removed before the rules look.
+# After a comma or "and", a word is only part of the "no" list if the list goes on or ends there. In "no fire, smoke is
+# filling the hall" the smoke is real, so it stays. When it could be read both ways, the ticket stays urgent.
+_LIST_GOES_ON = r"(?=\s*(?:[.,!?;:)]|$|(?:or|nor|and|but)\b))"
+_HAPPENING = r"(?!\w*\s+(?:is|are|was|were|has|coming|comming|filling|pouring|everywhere)\b)"
+_HAZARD = (r"(?:gas|smoke|smoking|fire|flames?|sparks?|sparking|flood(?:ing|ed)?|burn(?:ing|in|t)?|smell|leak)"
+           r"(?!\w*\s*(?:detector|alarm|monitor))")
 _ABSENT = re.compile(
     r"\b(?:no|not|never|without|nothing(?:'s| is| was)?|isn'?t|wasn'?t|don'?t (?:smell|see)|doesn'?t (?:smell|look) like)\s+"
     r"(?:any\s+|a\s+|on\s+|actually\s+|really\s+)?"
-    r"(?:(?:gas|smoke|smoking|fire|flames?|sparks?|sparking|flood(?:ing|ed)?|burn(?:ing|in|t)?|smell|leak)(?!\w*\s*(?:detector|alarm|monitor))(?:\s*(?:,|or|and|nor)\s*)?)+")
+    rf"{_HAZARD}(?:\s+{_HAZARD}{_HAPPENING}|\s*,?\s*\b(?:or|nor)\s+{_HAZARD}"
+    rf"|(?:\s*,\s*(?:and\s+)?|\s+and\s+){_HAZARD}(?:\s+{_HAZARD})?{_LIST_GOES_ON})*")
 
 _DANGER = {
     "gas": [
@@ -122,7 +129,8 @@ _AT_RISK = (r"\b(?:bab(?:y|ys|ies)|infant|newborn|toddler|child|children|kids?|s
             r"seizure\w*|asthma|wheez\w*|heart|dementia|alzheimer\w*|pregnant|wheelchair|crib|elderly|nebuli[sz]er|dog|cat|puppy|kitten|"
             r"simmering|(?:pot|pan|iron|stove|oven|cooker|burner|bath)\b.{0,30}\b(?:on|running|hob|stove|inside)|cook(?:ing)? (?:rice|dinner|food)|cramps|deaf|disab\w*|tablets?|feeding|carer|mother|mom|father|dad|grandpa|grandma|"
             r"(?:two|three|four|five|six|seven|eight|nine|ten)[ -]years?[ -]old|eighty|ninety|had a fall)\b")
-_NOBODY = re.compile(r"\b(?:no|without|not any) (?:kids?|children|pets?|child|baby|meds|medic\w*)(?:(?:,? or |, | and )(?:kids?|children|pets?|meds|medic\w*))*")
+_NOBODY = re.compile(r"\b(?:no|without|not any) (?:kids?|children|pets?|child|baby|meds|medic\w*)"
+                     r"(?:,? or (?:kids?|children|pets?|meds|medic\w*)|(?:, | and )(?:kids?|children|pets?|meds|medic\w*)" + _LIST_GOES_ON + ")*")
 # Everyday phrases that only sound like a hazard. The phrase is removed, never the sentence around it.
 _HARMLESS = re.compile(r"\b(?:fire (?:pits?|damage|drills?|extinguishers?|escapes?|sale|sticks?|station|department)|gas bills?)\b")
 

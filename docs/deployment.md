@@ -43,7 +43,7 @@ This creates `propintel_v3` (if missing) with the same logins and grants, loads 
 
 ### One command (PowerShell)
 
-`scripts/release.ps1` does the steps above: it loads a new database, deploys a revision without traffic, checks six addresses on it, and only then moves the traffic. It stops at the first failure and leaves the running release alone.
+`scripts/release.ps1` does the steps above: it loads a new database, deploys a revision without traffic, checks six addresses on it, copies the AI spending once more, and only then moves the traffic. It stops at the first failure and leaves the running release alone.
 
 ```powershell
 $env:PROPINTEL_ADMIN_DSN = '...current database, owner login...'

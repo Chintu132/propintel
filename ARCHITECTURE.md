@@ -27,7 +27,7 @@ Every result holds its rows, the definitions of the metrics used, the dataset id
 
 The analyst may draft one action with its answer. The code keeps the draft only if the action is on the allow-list (the playbook in `app/peers.py`) and it cites evidence from this question about that community. A person then approves or rejects it. A decision can be made once, and only from the browser session that owns the draft. Approval is recorded in `ops.action_audit`, which the app can add to but not change. Nothing outside the app happens.
 
-Each question records its outcome, cost and the time of every model and tool call. It stores no question text and no session id, so the AI Health page can be public.
+Each question records its outcome, cost and the time of every model and tool call. These two tables (`ops.ai_run` and `ops.ai_call`) hold no question text and no session id, so the AI Health page can be public. Answered questions are kept separately in `app.ai_turns`, for follow-up questions.
 
 ## Metrics
 

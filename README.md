@@ -68,6 +68,7 @@ More detail: [architecture](ARCHITECTURE.md), [data dictionary](docs/data-dictio
 
 - The data, tickets, businesses and property systems are invented. Results on real tickets would probably be lower.
 - The ticket labels were written and checked by AI, not by property staff.
+- The triage result is the fourth scoring run on the same test set. The first caught 44 of 56 emergencies. The rules and training data were then widened without reading the missed tickets, but a new test set would be a fairer check.
 - A third of the tickets that weren't emergencies were still marked urgent. That is the price of missing none in this test.
 - "Gap to peer median" shows the size of a difference. It is not a promise of savings.
 - Approving an action only records the decision. Nothing outside the app changes.
@@ -129,7 +130,12 @@ With the database running and the two connection strings set, run `python -m pyt
 | `GET /api/watchlist` | Rule-based flags with thresholds and month-over-month change |
 | `GET /api/property/{id}` | One community: KPIs, trends, unit mix, expirations, make-ready queue |
 | `GET /api/expirations` | Leases ending in the next 30, 60 or 90 days |
+| `GET /api/peers/{id}`, `GET /api/actions` | Closest peers, and recommended actions with their arithmetic |
+| `GET /api/partners/{id}` | Invented local businesses that fit the actions |
+| `GET /api/triage/summary`, `/queue`, `/taxonomy` | Sorted tickets, the urgent and review queues, and the categories |
+| `POST /api/triage/try` | Sort one message without storing it |
 | `POST /api/ask` | Ask the AI analyst a question |
+| `GET /api/ask/status`, `GET /api/recorded` | Whether live AI is on, and pinned answers |
 | `GET`, `POST /api/proposals` | Proposed actions in this browser session, or draft one |
 | `POST /api/proposals/{id}/decision` | Approve or reject a draft once |
 | `GET /api/ai-health` | Latency, cost against the caps, failures and the latest evaluation |

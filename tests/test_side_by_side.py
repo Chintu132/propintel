@@ -80,3 +80,23 @@ def test_a_release_keeps_ai_spending_and_pinned_answers(local_database, tables, 
     finally:
         with psycopg.connect(admin, autocommit=True) as conn:
             conn.execute(f"DROP DATABASE IF EXISTS {new}")
+
+
+def test_a_bad_connection_string_is_never_printed(monkeypatch, capsys):
+    from data import seed as module
+    monkeypatch.setenv("PROPINTEL_ADMIN_DSN", "postgresql://owner:top-secret@host:notaport/db?bad")
+    monkeypatch.setattr("sys.argv", ["seed", "--reset-demo"])
+    with pytest.raises(SystemExit) as stopped:
+        module.main()
+    out = capsys.readouterr()
+    assert "top-secret" not in out.out + out.err + str(stopped.value) and "not a valid" in out.err
+
+
+def test_the_seed_still_asks_for_reset_demo(monkeypatch):
+    from data import seed as module
+    monkeypatch.delenv("PROPINTEL_ADMIN_DSN", raising=False)
+    for arguments in ([], ["--create-database"], ["--create-database", "--keep-ai-records-from", "old"]):
+        monkeypatch.setattr("sys.argv", ["seed", *arguments])
+        with pytest.raises(SystemExit) as stopped:
+            module.main()
+        assert stopped.value.code == 2

@@ -147,20 +147,29 @@ def keep_ai_records(base_dsn, old, new):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reset-demo", action="store_true", required=True)
+    parser.add_argument("--reset-demo", action="store_true", help="Rebuild and load the demo data.")
     parser.add_argument("--create-database", action="store_true",
                         help="Create the database named by PROPINTEL_DB_NAME next to the one in "
                              "PROPINTEL_ADMIN_DSN (if missing), then load the data into it.")
     parser.add_argument("--keep-ai-records-from", metavar="DATABASE",
-                        help="With --create-database: also copy AI spending and pinned answers from this database.")
+                        help="Copy AI spending and pinned answers from this database into the one named by PROPINTEL_DB_NAME.")
     args = parser.parse_args()
-    if args.keep_ai_records_from and not args.create_database:
-        sys.exit("--keep-ai-records-from needs --create-database.")
+    if not args.reset_demo and (args.create_database or not args.keep_ai_records_from):
+        parser.error("add --reset-demo to rebuild the demo data")
+    name = os.getenv("PROPINTEL_DB_NAME", "").strip()
+    base_dsn = os.getenv("PROPINTEL_ADMIN_DSN", "")
+    try:
+        psycopg.conninfo.conninfo_to_dict(base_dsn)
+    except psycopg.ProgrammingError:  # its message can repeat the password, so it is not shown
+        parser.exit(2, "PROPINTEL_ADMIN_DSN is not a valid connection string.\n")
+    if (args.create_database or args.keep_ai_records_from) and (not name or not base_dsn):
+        sys.exit("--create-database and --keep-ai-records-from need PROPINTEL_ADMIN_DSN and PROPINTEL_DB_NAME.")
+    if args.keep_ai_records_from == name and name:
+        sys.exit("--keep-ai-records-from must name a different database.")
+    if not args.reset_demo:
+        keep_ai_records(base_dsn, args.keep_ai_records_from, name)
+        return
     if args.create_database:
-        name = os.getenv("PROPINTEL_DB_NAME", "").strip()
-        base_dsn = os.getenv("PROPINTEL_ADMIN_DSN", "")
-        if not name or not base_dsn:
-            sys.exit("--create-database needs PROPINTEL_ADMIN_DSN and PROPINTEL_DB_NAME.")
         create_database(base_dsn, name)
     with admin_connection() as connection:
         seed(connection)

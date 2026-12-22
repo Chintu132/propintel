@@ -13,7 +13,7 @@ function Assert-Ok($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed. Traf
 
 if ($RollbackTo) {
     gcloud run services update-traffic $Service --region $Region --to-revisions "$RollbackTo=100"
-    Assert-Ok "Rollback"
+    if ($LASTEXITCODE -ne 0) { throw "Rollback failed. Check the traffic with: gcloud run services describe $Service --region $Region" }
     return
 }
 if (-not $Database) { throw "Give a new database name, for example -Database propintel_v3." }
@@ -24,7 +24,10 @@ $service_now = gcloud run services describe $Service --region $Region --format=j
 Assert-Ok "Reading the current service"
 $live = ($service_now.status.traffic | Where-Object percent -eq 100).revisionName
 if (-not $live) { throw "Expected one revision with all the traffic. Nothing was changed." }
-$used = ($service_now.spec.template.spec.containers[0].env | Where-Object name -eq "PROPINTEL_DB_NAME").value
+# Ask the revision that has the traffic. The service's own settings can name a later one that was rolled back.
+$running = gcloud run revisions describe $live --region $Region --format=json | ConvertFrom-Json
+Assert-Ok "Reading the running revision"
+$used = ($running.spec.containers[0].env | Where-Object name -eq "PROPINTEL_DB_NAME").value
 if (-not $used) { throw "The running release has no PROPINTEL_DB_NAME, so its AI spending can't be carried over." }
 if ($used -eq $Database) { throw "The running release already uses $Database. Choose a new name." }
 
@@ -45,8 +48,11 @@ foreach ($path in "/health", "/api/catalog", "/api/watchlist", "/api/triage/summ
     Write-Host "OK $path"
 }
 
-# 3. Move the traffic.
+# 3. Copy the AI spending once more, to include what the running release spent in the meantime. Then move the traffic.
+$env:PROPINTEL_DB_NAME = $Database
+try { python -m data.seed --keep-ai-records-from $used } finally { Remove-Item Env:PROPINTEL_DB_NAME }
+Assert-Ok "Copying the AI spending"
 gcloud run services update-traffic $Service --region $Region --to-revisions "$($new.revisionName)=100"
-Assert-Ok "Moving traffic"
+if ($LASTEXITCODE -ne 0) { throw "Moving traffic failed. Check it with: gcloud run services describe $Service --region $Region" }
 Write-Host "Released $($new.revisionName). To roll back:"
 Write-Host ".\scripts\release.ps1 -RollbackTo $live"

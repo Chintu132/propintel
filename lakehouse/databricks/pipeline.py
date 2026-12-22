@@ -124,7 +124,7 @@ def silver_record_outcomes():
 def silver_quarantine():
     good = None
     for entity in COMMON:
-        rows = silver.good(spark.read.table(f"silver_log_{entity}")).select("key", "seq")  # noqa: F821
+        rows = silver.good(spark.read.table(f"silver_log_{entity}")).select("raw_entity", "key", "seq")  # noqa: F821
         good = rows if good is None else good.union(rows)
     return silver.quarantine(spark.read.table("silver_record_outcomes"), good)  # noqa: F821
 

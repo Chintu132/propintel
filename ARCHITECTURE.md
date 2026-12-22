@@ -10,6 +10,11 @@ flowchart LR
     Analytics --> API[FastAPI]
     API --> UI[Browser]
     API --> App[(App tables: AI budget and answered turns)]
+    API --> Ops[(Ops tables: approvals, audit log, AI timings)]
+    Analytics --> MCP[MCP server for local clients]
+    Tickets[Synthetic tickets] --> Rules[Safety rules, then a small model] --> Inbox[(Ticket inbox)] --> Analytics
+    Gen --> Feeds[Three property systems and a CRM] --> Lake[(Bronze, Silver, Gold in Delta Lake)]
+    Lake -. compared in tests .-> Views
 ```
 
 All data access goes through `app/analytics.py`. Each function validates its arguments, checks ids against the catalog, binds every value as a parameter and builds SQL only from the column names in the metric registry. Queries run through a read-only database role. A separate writer role can reach the `app` schema (the AI budget, per-session question counts and answered turns) and four tables in `ops` (proposed actions, their audit log and AI timings). It cannot read the analytics views or the tickets.
@@ -22,7 +27,7 @@ Every result holds its rows, the definitions of the metrics used, the dataset id
 
 The analyst may draft one action with its answer. The code keeps the draft only if the action is on the allow-list (the playbook in `app/peers.py`) and it cites evidence from this question about that community. A person then approves or rejects it. A decision can be made once, and only from the browser session that owns the draft. Approval is recorded in `ops.action_audit`, which the app can add to but not change. Nothing outside the app happens.
 
-Each question records its outcome, cost and the time of every model and tool call. It stores no question text and no session id, so the AI Health page can be public.
+Each question records its outcome, cost and the time of every model and tool call. These two tables (`ops.ai_run` and `ops.ai_call`) hold no question text and no session id, so the AI Health page can be public. Answered questions are kept separately in `app.ai_turns`, for follow-up questions.
 
 ## Metrics
 
@@ -46,5 +51,8 @@ Rates are empty when the denominator is zero. The [data dictionary](docs/data-di
 | --- | --- |
 | `app/` | API, analytics functions, AI budget and recorded answers |
 | `data/`, `sql/` | Synthetic data generator, loader, schema, roles and read-only views |
-| `tests/` | Generator, data realism, analytics, API and permission tests |
+| `lakehouse/` | PySpark and Delta pipeline with its own tests and image |
+| `eval/` | Golden questions, triage test set and saved reports |
+| `scripts/` | Screenshots, regression fixture and the release command |
+| `tests/` | Generator, data realism, analytics, API, agent, MCP and permission tests |
 | `.github/workflows/` | Test workflow |

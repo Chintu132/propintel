@@ -1,0 +1,7 @@
+# Upload only what the image needs.
+/*
+!/Dockerfile
+!/.dockerignore
+!/pyproject.toml
+!/app/
+__pycache__/

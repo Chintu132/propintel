@@ -27,7 +27,7 @@ Use a dedicated PostgreSQL database (for example a Neon project). You need an ow
 3. Give the app its two connection strings, with `sslmode=require` (or `verify-full`) for a hosted database, injected as secrets at runtime:
 
    - `PROPINTEL_READER_DSN` for the `propintel_reader` role (read-only analytics views)
-   - `PROPINTEL_WRITER_DSN` for the `propintel_writer` role (the `app` tables only)
+   - `PROPINTEL_WRITER_DSN` for the `propintel_writer` role (the `app` tables, proposed actions and AI timings)
 
 4. Check `/health` before routing traffic, then confirm `/api/catalog` and `/api/watchlist` return data. Retain the last working image and configuration for rollback.
 
@@ -36,10 +36,27 @@ Use a dedicated PostgreSQL database (for example a Neon project). You need an ow
 When a release changes the data, load it into a new database on the same server instead of the one the running release uses. The old release keeps its database, so rolling back is only a traffic switch.
 
 ```
-PROPINTEL_ADMIN_DSN='...current database...' PROPINTEL_DB_NAME=propintel_v2 python -m data.seed --reset-demo --create-database
+PROPINTEL_ADMIN_DSN='...current database...' PROPINTEL_DB_NAME=propintel_v3 python -m data.seed --reset-demo --create-database --keep-ai-records-from propintel_v2
 ```
 
-This creates `propintel_v2` (if missing) with the same logins and grants, then loads the data into it. It refuses to run against the database the admin connection string points at. Then deploy the new revision with `PROPINTEL_DB_NAME=propintel_v2` and no traffic, check it on its own URL, and move traffic to it. The reader and writer connection strings stay as they are; `PROPINTEL_DB_NAME` only swaps the database name in them.
+This creates `propintel_v3` (if missing) with the same logins and grants, loads the data into it, and copies the AI spending counts, pinned answers and proposed actions with their audit history from `propintel_v2`, so a release can't reset the spending caps. It refuses to run against the database the admin connection string points at. Then deploy the new revision with `PROPINTEL_DB_NAME=propintel_v3` and no traffic, check it on its own URL, and move traffic to it. The reader and writer connection strings stay as they are; `PROPINTEL_DB_NAME` only swaps the database name in them.
+
+### One command (PowerShell)
+
+`scripts/release.ps1` does the steps above: it loads a new database, deploys a revision without traffic, checks six addresses on it, copies the AI spending and proposed actions once more, and only then moves the traffic. Anything a visitor does in the few seconds between that last copy and the move stays in the old database. It stops at the first failure and leaves the running release alone.
+
+```powershell
+$env:PROPINTEL_ADMIN_DSN = '...current database, owner login...'
+.\scripts\release.ps1 -Database propintel_v3
+```
+
+At the end it prints the rollback command:
+
+```powershell
+.\scripts\release.ps1 -RollbackTo <old revision name>
+```
+
+It needs the activated Python environment from the README and a signed-in `gcloud` with the project set. A rollback goes back to the old database and its own spending counts, so money spent after the release isn't counted there. Lower the caps for the rest of the month if that matters. Use a new database name for each release. The script has not been run against the hosted service yet.
 
 ### Neon: use the direct endpoint
 

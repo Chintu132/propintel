@@ -26,7 +26,8 @@ def full(tmp_path_factory, tables):
     done = subprocess.run([sys.executable, "-m", "lakehouse.pipeline", "--landing", base / "landing", "--out",
                            base / "warehouse"], cwd=Path(__file__).resolve().parents[2], text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    assert done.returncode == 0, done.stdout[-3000:]
+    first = [line for line in done.stdout.splitlines() if "Error" in line or "Exception" in line][:10]
+    assert done.returncode == 0, "\n".join(first) + "\n...\n" + done.stdout[-1500:]
     return {"landing": base / "landing", "out": base / "warehouse", "manifest": manifest, "log": done.stdout}
 
 

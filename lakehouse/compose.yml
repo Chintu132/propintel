@@ -14,6 +14,8 @@ services:
       # Disposable local values. Set your own for anything else.
       LAKEHOUSE_TOKEN_KEY: ${LAKEHOUSE_TOKEN_KEY:-propintel-local-token-key}
       LAKEHOUSE_VAULT_KEY: ${LAKEHOUSE_VAULT_KEY:-propintel-local-vault-key}
+      # Enough for a small laptop. CI uses more.
+      LAKEHOUSE_DRIVER_MEMORY: ${LAKEHOUSE_DRIVER_MEMORY:-1200m}
     volumes:
       - .:/work
     command: ["sh", "-c", "python -m data.seed --reset-demo && python -m pytest -q -p no:cacheprovider lakehouse/tests"]

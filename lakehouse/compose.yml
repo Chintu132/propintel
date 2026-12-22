@@ -1,0 +1,19 @@
+# Runs Spark next to the database from the main compose file:
+#   docker compose -f compose.yml -f lakehouse/compose.yml run --rm lakehouse
+services:
+  lakehouse:
+    build:
+      context: .
+      dockerfile: lakehouse/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PROPINTEL_ADMIN_DSN: postgresql://propintel_admin:${PROPINTEL_ADMIN_PASSWORD:-propintel-local-admin}@db:5432/propintel
+      PROPINTEL_READER_DSN: postgresql://propintel_reader:${PROPINTEL_READER_PASSWORD:-propintel-local-reader}@db:5432/propintel
+      # Disposable local values. Set your own for anything else.
+      LAKEHOUSE_TOKEN_KEY: ${LAKEHOUSE_TOKEN_KEY:-propintel-local-token-key}
+      LAKEHOUSE_VAULT_KEY: ${LAKEHOUSE_VAULT_KEY:-propintel-local-vault-key}
+    volumes:
+      - .:/work
+    command: ["sh", "-c", "python -m data.seed --reset-demo && python -m pytest -q -p no:cacheprovider lakehouse/tests"]

@@ -1,0 +1,94 @@
+"""Read one raw file into records. Three file shapes are known; the mapping says which one a source uses.
+
+Plain Python with no Spark, so the same code runs in the local pipeline, on Databricks and in unit tests.
+Contact fields are masked here: the original values never leave this function unencrypted.
+"""
+import csv
+import hashlib
+import io
+import json
+
+from lakehouse.privacy import Masker
+
+UNREADABLE = "_unreadable"
+
+
+def _flat(row, prefix=""):
+    """Nested objects become dotted names; every value is text exactly as the source wrote it."""
+    out = {}
+    for key, value in row.items():
+        if isinstance(value, dict):
+            out.update(_flat(value, f"{prefix}{key}."))
+        elif value is None or isinstance(value, str):
+            out[prefix + key] = value
+        else:
+            out[prefix + key] = json.dumps(value)
+    return out
+
+
+def _json(text):
+    return json.loads(text, parse_float=str)  # keep 1505.10 as it was written, never as a float
+
+
+def _csv(name, text, shape):
+    for row in csv.DictReader(io.StringIO(text)):
+        if None in row or None in row.values():
+            raise ValueError("a row has more or fewer cells than the header")
+        yield name.rsplit("/", 1)[-1].split(".")[0], "upsert", row
+
+
+def _events(line, shape):
+    event = _json(line)
+    row = _flat(event[shape["data"]])
+    row.update({f"_{k}": v if isinstance(v, str) else json.dumps(v) for k, v in event.items() if k != shape["data"]})
+    return event[shape["entity"]], "delete" if event[shape["op"]] == "delete" else "upsert", row
+
+
+def _pages(name, text, shape):
+    page = _json(text)
+    for item in page[shape["items"]]:
+        yield page[shape["entity"]], "delete" if item.get(shape["removed"]) else "upsert", _flat(item)
+
+
+def _unreadable(text):
+    # Only a hash and a length are kept: broken text could hold a contact detail we can't find.
+    return UNREADABLE, "upsert", {"sha256": hashlib.sha256(text.encode()).hexdigest(), "length": str(len(text))}
+
+
+def raw_records(name, text, shape):
+    kind = shape["type"]
+    if kind == "json_events":
+        for line in filter(str.strip, text.splitlines()):
+            try:
+                yield _events(line, shape)
+            except (ValueError, KeyError, AttributeError, TypeError):
+                yield _unreadable(line)
+        return
+    try:
+        yield from list({"csv": _csv, "json_pages": _pages}[kind](name, text, shape))
+    except (ValueError, KeyError, AttributeError, TypeError):
+        yield _unreadable(text)
+
+
+def parse_file(name, content, mapping, keys):
+    """One dict per record: record_no, entity, op, payload {field: text}, contacts [{token, kind, ciphertext}]."""
+    out = []
+    contacts, masker, sent = mapping.get("contacts", {}), Masker(keys), set()
+    for number, (entity, op, row) in enumerate(raw_records(name, content.decode("utf-8", "replace"), mapping["format"])):
+        safe = {}
+        for key, value in row.items():
+            if value is None or not value.strip():
+                safe[key] = None
+            elif key in contacts:
+                safe[key] = masker.token(contacts[key], value)
+            elif entity == UNREADABLE:
+                safe[key] = value
+            else:
+                safe[key] = masker.text(value)
+        new = []
+        if len(masker.found) > len(sent):  # each original is handed over once per file
+            new = [(token, *found) for token, found in masker.found.items() if token not in sent]
+            sent.update(token for token, _, _ in new)
+        out.append({"record_no": number, "entity": entity, "op": op, "payload": safe,
+                    "contacts": [{"token": t, "kind": k, "ciphertext": c} for t, k, c in new]})
+    return out

@@ -1,0 +1,91 @@
+# pms_gamma: paged JSON from an API-style pull. Numeric status codes, "31 Jan 2025" dates, money in cents.
+source: pms_gamma
+format: {type: json_pages, entity: endpoint, items: items, removed: removed}
+sequence: {from: rev}
+effective: {from: changed, format: "yyyy-MM-dd'T'HH:mm:ss"}
+dates: dd MMM yyyy
+money: cents
+ignore: [removed]
+contacts: {contact: name, contact_email: email, contact_phone: phone}
+communities:
+  "9002": cedar-commons
+  "9005": northgate-lofts
+  "9008": harbor-point
+  "9011": shoreline-commons
+  "9014": bayfront-terrace
+  "9017": summit-view
+  "9020": red-clay-village
+  "9023": palmetto-square
+entities:
+  places:
+    to: property
+    key: [id]
+    columns: {property_id: id, name: label, region_id: zone, property_class: band, year_built: year, units: size, city: locality}
+  spaces:
+    to: unit
+    key: [id]
+    columns:
+      property_id: place
+      unit_number: tag
+      unit_type: {from: shape, codes: {ST: studio, B1: 1BR, B2: 2BR, B3: 3BR}}
+      sqft: sqft
+      is_model: {from: demo, codes: {"1": "true", "0": "false"}}
+  tenancies:
+    to: lease
+    key: [id]
+    columns:
+      unit_key: space
+      property_id: place
+      start_on: start
+      end_on: stop
+      monthly_rent: rent_cents
+      concession_total: incentive_cents
+      lease_type: {from: origin, codes: {"1": new, "2": renewal}}
+      previous_lease_key: prior
+      signed_on: signed
+      move_in_on: entered
+      notice_on: notice
+      move_out_on: exited
+      renewal_increase_pct: rise_pct
+      term_months: term
+      resident_name_token: contact
+      resident_email_token: contact_email
+      resident_phone_token: contact_phone
+  space_periods:
+    to: unit_month
+    key: [space, period]
+    columns:
+      unit_key: space
+      month_end: period
+      property_id: place
+      status:
+        from: status
+        codes: {"10": occupied, "11": occupied_notice, "12": occupied_notice_leased, "20": vacant_leased, "21": vacant_ready, "22": vacant_not_ready, "30": down, "40": model}
+      market_rent: market_cents
+      in_place_rent: rent_cents
+  tenancy_periods:
+    to: ledger_month
+    key: [tenancy, period]
+    columns:
+      lease_key: tenancy
+      month_end: period
+      property_id: place
+      charged: charge_cents
+      collected: paid_cents
+      balance_0_30: owed1_cents
+      balance_31_60: owed2_cents
+      balance_61_90: owed3_cents
+      balance_90_plus: owed4_cents
+      former_resident: {from: moved_on, codes: {"1": "true", "0": "false"}}
+  resets:
+    to: make_ready
+    key: [space, since]
+    columns: {unit_key: space, property_id: place, vacated_on: since, ready_on: done}
+  requests:
+    to: work_order
+    key: [id]
+    columns:
+      property_id: place
+      category: {from: skill, codes: {PLUM: plumbing, HVAC: hvac, ELEC: electrical, APPL: appliance, PEST: pest, LOCK: locksmith, GENE: general, MAKE: make_ready}}
+      opened_on: opened
+      completed_on: closed

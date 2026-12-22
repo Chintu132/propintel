@@ -1,0 +1,26 @@
+# A fourth property system, added with this file only. No pipeline code knows about it.
+source: pms_delta
+format: {type: csv}
+sequence: {from: version}
+effective: {from: written, format: yyyy-MM-dd}
+dates: yyyyMMdd
+money: dollars
+contacts: {who: name}
+communities: {TC: test-court}
+entities:
+  houses:
+    to: property
+    key: [house]
+    columns: {property_id: house, name: called, region_id: part, property_class: cls, year_built: yr, units: n, city: town}
+  rooms:
+    to: unit
+    key: [room]
+    columns: {property_id: house, unit_number: room, unit_type: {from: beds, codes: {one: 1BR, two: 2BR}}, sqft: ft, is_model: {from: demo, codes: {"y": "true", "n": "false"}}}
+  lets:
+    to: lease
+    key: [let]
+    columns: {unit_key: room, property_id: house, start_on: a, end_on: b, monthly_rent: rent, concession_total: free, lease_type: {from: t, codes: {n: new, r: renewal}}, signed_on: s, move_in_on: a, term_months: m, resident_name_token: who}
+  room_months:
+    to: unit_month
+    key: [room, month]
+    columns: {unit_key: room, month_end: month, property_id: house, status: {from: st, codes: {full: occupied, free: vacant_ready}}, market_rent: ask, in_place_rent: pay}

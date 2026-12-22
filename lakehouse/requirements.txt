@@ -1,0 +1,6 @@
+pyspark==4.3.0
+delta-spark==4.5.0
+cryptography
+PyYAML
+psycopg[binary]==3.3.3
+pytest==8.4.2

@@ -1,0 +1,81 @@
+# pms_beta: JSON change events with insert, update, delete and a sequence number.
+source: pms_beta
+format: {type: json_events, entity: table, op: op, data: row}
+sequence: {from: _seq}
+effective: {from: _at, format: "yyyy-MM-dd'T'HH:mm:ssX"}
+dates: yyyy-MM-dd
+money: dollars
+ignore: [_op, _table, _replayed]
+contacts: {occupant.full_name: name, occupant.mail: email, occupant.mobile: phone}
+communities:
+  cx-501: birchwood-terrace
+  cx-504: maple-station
+  cx-507: stonebridge-crossing
+  cx-510: pier-nine-residences
+  cx-513: the-lighthouse
+  cx-516: willow-creek-flats
+  cx-519: pecan-grove
+  cx-522: cypress-point
+entities:
+  complex:
+    to: property
+    key: [complex_id]
+    columns: {property_id: complex_id, name: title, region_id: region_key, property_class: tier, year_built: opened_year, units: homes, city: city}
+  apartment:
+    to: unit
+    key: [apartment_id]
+    columns:
+      property_id: complex_id
+      unit_number: door
+      unit_type: {from: plan, codes: {studio: studio, 1br: 1BR, 2br: 2BR, 3br: 3BR}}
+      sqft: area_sqft
+      is_model: showcase
+  contract:
+    to: lease
+    key: [contract_id]
+    columns:
+      unit_key: apartment_id
+      property_id: complex_id
+      start_on: from_date
+      end_on: to_date
+      monthly_rent: monthly
+      concession_total: credit_total
+      lease_type: {from: type, codes: {new: new, renewal: renewal}}
+      previous_lease_key: renews
+      signed_on: signed_date
+      move_in_on: arrival
+      notice_on: notice_date
+      move_out_on: departure
+      renewal_increase_pct: change_pct
+      term_months: length_months
+      resident_name_token: occupant.full_name
+      resident_email_token: occupant.mail
+      resident_phone_token: occupant.mobile
+  apartment_month:
+    to: unit_month
+    key: [apartment_id, month_end]
+    columns:
+      unit_key: apartment_id
+      month_end: month_end
+      property_id: complex_id
+      status:
+        from: occupancy
+        codes: {occupied: occupied, occupied_notice: occupied_notice, occupied_notice_leased: occupied_notice_leased, vacant_leased: vacant_leased, vacant_ready: vacant_ready, vacant_not_ready: vacant_not_ready, down: down, model: model}
+      market_rent: list_rent
+      in_place_rent: contract_rent
+  account_month:
+    to: ledger_month
+    key: [contract_id, month_end]
+    columns: {lease_key: contract_id, month_end: month_end, property_id: complex_id, charged: invoiced, collected: paid, balance_0_30: aged_a, balance_31_60: aged_b, balance_61_90: aged_c, balance_90_plus: aged_d, former_resident: departed}
+  turnover:
+    to: make_ready
+    key: [apartment_id, empty_since]
+    columns: {unit_key: apartment_id, property_id: complex_id, vacated_on: empty_since, ready_on: usable_from}
+  ticket:
+    to: work_order
+    key: [ticket_id]
+    columns:
+      property_id: complex_id
+      category: {from: team, codes: {plumbing: plumbing, hvac: hvac, electrical: electrical, appliance: appliance, pest: pest, locksmith: locksmith, general: general, make_ready: make_ready}}
+      opened_on: raised
+      completed_on: solved

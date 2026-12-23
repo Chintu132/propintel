@@ -73,7 +73,7 @@ More detail: [architecture](ARCHITECTURE.md), [data dictionary](docs/data-dictio
 - "Gap to peer median" shows the size of a difference. It is not a promise of savings.
 - Approving an action only records the decision. Nothing outside the app changes.
 - The number check proves that a number is in the evidence. It doesn't prove that the sentence around it is right.
-- The Databricks version of the pipeline is written but has not been run on Databricks.
+- The Databricks version has run on a Free Edition workspace with one user and one full load of synthetic data. It has not been used in production.
 - Month-end data only, with no connection to a real property management system.
 
 ## Four stories to find

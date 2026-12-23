@@ -95,11 +95,20 @@ _KEEP = {
 }
 
 
-def property_month(spark, live):
+def dim_property(properties):
+    return properties.select(*_KEEP["dim_property"][1])
+
+
+def property_month_sql():
+    """The query with a {name} for each table it reads. Fill those with DataFrames or with table names."""
     columns = ", ".join([f"CAST(coalesce({c}, 0) AS BIGINT) AS {c}" for c in COUNTS]
                         + [f"CAST(round(coalesce({c}, 0), 2) AS DECIMAL(18,2)) AS {c}" for c in AMOUNTS])
+    return PROPERTY_MONTH % columns
+
+
+def property_month(spark, live):
     names = ("property", "lease", "unit_month", "ledger_month", "make_ready", "work_order")
-    return spark.sql(PROPERTY_MONTH % columns, **{n: live[n] for n in names})
+    return spark.sql(property_month_sql(), **{n: live[n] for n in names})
 
 
 def build(spark, live):

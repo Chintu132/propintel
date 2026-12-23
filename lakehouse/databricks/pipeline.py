@@ -1,4 +1,4 @@
-"""The lakehouse as a Lakeflow declarative pipeline. Not run on Databricks yet.
+"""The lakehouse as a Lakeflow declarative pipeline for Databricks.
 
 Only the reading of files and the table definitions are Databricks-specific. The rules come from the same
 modules as the local pipeline. What differs from the local run:

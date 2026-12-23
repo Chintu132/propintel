@@ -1,7 +1,7 @@
 """The Databricks pipeline file, run locally with stand-ins for what only Databricks provides.
 
 This proves that its table functions fit together and give the same Gold as the local pipeline. It does not
-prove that the bundle deploys: the decorators, Auto Loader, secrets, masks and row filters are not exercised.
+prove that the bundle deploys (scripts/databricks_run.py does that): the decorators, Auto Loader, secrets, masks and row filters are not exercised.
 """
 from pathlib import Path
 import shutil

@@ -87,19 +87,26 @@ The feeds are made from the same synthetic data as the app, so the match shows t
 
 | | Local (Docker) | Databricks bundle |
 | --- | --- | --- |
-| Status | Runs in CI on every pull request | **Not run on Databricks** |
+| Status | Runs in CI on every pull request | Run by hand on Free Edition on Dec 23, 2026 (UTC); CI runs its table functions in local Spark |
 | Reading files | Batch, skips a file whose content was seen before | Auto Loader; a copied file is loaded and its records are marked as duplicates |
 | Parsing, tokens, mapping, Silver rules, Gold SQL | `lakehouse/*.py` | The same modules |
 | Current tables | Delta `MERGE` | Materialized views over the version log |
-| Access rules | None | Row filter by region, column mask on contact tokens and originals |
+| Access rules | None | Roles in a table, row filter by region, column mask on contact tokens and originals |
 
-`lakehouse/databricks/` holds the bundle: a serverless Lakeflow pipeline, a job, and the row filter and mask functions. What was checked without an account: a test runs the pipeline file's table functions in local Spark, with stand-ins for the Lakeflow decorators, and compares three Gold tables with the local pipeline. What was not checked: `databricks bundle validate`, deployment, Auto Loader, secrets, the row filter and the masks. The syntax has not been compared with the current Databricks documentation either, and neither have the Free Edition limits. Treat it as a starting point until it has run in a workspace:
+`lakehouse/databricks/` holds the bundle: a serverless Lakeflow pipeline, a job, and the row filter and mask functions. One command signs in, copies the generated feeds to a volume, stores two random keys, deploys the bundle, runs it and tests the access rules. It needs the [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install):
 
 ```
-cd lakehouse/databricks
-databricks bundle validate -t dev --var="warehouse_id=<id>"
-databricks bundle deploy -t dev --var="warehouse_id=<id>"
-databricks bundle run refresh -t dev --var="warehouse_id=<id>"
+python scripts/databricks_run.py --host https://<workspace>.cloud.databricks.com --out databricks-out
+PROPINTEL_READER_DSN=<dsn> python scripts/databricks_run.py --compare --out databricks-out
 ```
 
-Before that, create the landing volume, copy the feeds into it, and store `token_key` and `vault_key` in the `propintel` secret scope.
+What the run on Free Edition showed:
+
+- 315 files gave 438,689 Bronze records. The pipeline update took about two minutes, and the whole command took six.
+- Gold `property_month` equals the PostgreSQL view on all 15,120 values.
+- The record outcomes and the leasing totals are the same as from the same code in local Spark: 240,730 applied, 186,986 superseded, 10,934 duplicate, 30 quarantined and 9 orphans.
+- With the region role for Lakeshore, a query on Gold returned only Lakeshore's 144 of 432 rows. With no role it returned none. Without the privacy role, all 6,263 lead email tokens read as `***`.
+
+Three things had to change before it ran. The upload settings also hid the bundle's own `sql` folder. A pipeline's `spark.sql` takes no DataFrame arguments, so the Gold queries read named views there. Free Edition has no account console, so roles are rows in `access_roles` instead of account groups.
+
+What this does not show: a second load with new files, several users (one user's roles were changed for the test), a schedule, larger data or cost.

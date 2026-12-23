@@ -19,11 +19,11 @@ variables:
   warehouse_id:
     description: SQL warehouse for the access rules
 
-# The shared code sits two folders up, so the repo root is synced without the web app.
+# The shared code sits two folders up, so the repo root is synced without the web app. The CLI matches these
+# names at any depth, so a folder that this bundle needs (such as sql) must not be listed.
 sync:
   paths: [../..]
-  include: [../../lakehouse/**]
-  exclude: [../../app/**, ../../data/**, ../../docs/**, ../../eval/**, ../../sql/**, ../../tests/**, ../../scripts/**, ../../lakehouse/tests/**]
+  exclude: [../../app/**, ../../data/**, ../../docs/**, ../../eval/**, ../../tests/**, ../../scripts/**]
 
 resources:
   pipelines:

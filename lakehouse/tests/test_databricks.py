@@ -20,6 +20,8 @@ def test_the_bundle_points_at_files_that_exist():
     bundle = yaml.safe_load((BUNDLE / "databricks.yml").read_text(encoding="utf-8"))
     pipeline = bundle["resources"]["pipelines"]["lakehouse"]
     assert (BUNDLE / pipeline["libraries"][0]["file"]["path"]).exists() and pipeline["serverless"] is True
+    for pattern in bundle["sync"]["exclude"]:  # matched at any depth, so an excluded name hides ours too
+        assert not (BUNDLE / pattern.split("/")[2]).exists(), pattern
     first, second = bundle["resources"]["jobs"]["refresh"]["tasks"]
     assert (BUNDLE / first["sql_task"]["file"]["path"]).exists() and second["depends_on"] == [{"task_key": "access_rules"}]
     rules = (BUNDLE / "sql" / "access_rules.sql").read_text(encoding="utf-8")

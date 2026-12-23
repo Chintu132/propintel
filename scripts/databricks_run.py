@@ -134,8 +134,11 @@ def deploy_and_run(run):
     events = run.api("get", f"/api/2.0/pipelines/{pipeline}/events?max_results=250", quiet=True).get("events", [])
     (run.out / "events.json").write_text(json.dumps(events, indent=1), encoding="utf-8")
     if done.returncode:
-        errors = [e.get("message", "") for e in events if e.get("level") == "ERROR"]
-        raise Failed("The pipeline run failed.\n  " + "\n  ".join(errors[:5]))
+        for event in events:
+            if event.get("level") == "ERROR":
+                run.note(json.dumps({k: event.get(k) for k in ("event_type", "message", "error")})[:6000])
+        errors = [e.get("message", "") for e in events if e.get("level") == "ERROR"] or [done.stderr.strip()[-600:]]
+        raise Failed("The run failed.\n  " + "\n  ".join(errors[:5]))
 
 
 def results(run):

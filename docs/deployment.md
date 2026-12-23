@@ -56,7 +56,7 @@ At the end it prints the rollback command:
 .\scripts\release.ps1 -RollbackTo <old revision name>
 ```
 
-It needs the activated Python environment from the README and a signed-in `gcloud` with the project set. A rollback goes back to the old database and its own spending counts, so money spent after the release isn't counted there. Lower the caps for the rest of the month if that matters. Use a new database name for each release. The script has not been run against the hosted service yet.
+It needs the activated Python environment from the README and a signed-in `gcloud` with the project set. A rollback goes back to the old database and its own spending counts, so money spent after the release isn't counted there. Lower the caps for the rest of the month if that matters. Use a new database name for each release. Its first run on the hosted service was on December 22, 2026 (`propintel_v3`).
 
 ### Neon: use the direct endpoint
 

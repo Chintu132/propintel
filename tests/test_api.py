@@ -75,3 +75,13 @@ def test_data_endpoints_return_503_without_a_database():
     client = TestClient(create_app(Settings()))
     assert client.get("/api/catalog").status_code == 503
     assert client.get("/").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/", "/static/main.js", "/static/triage.js", "/static/styles.css"])
+def test_browsers_check_for_new_page_files(client, path):
+    """After a release a returning visitor must not run scripts saved from the old one."""
+    first = client.get(path)
+    assert first.status_code == 200 and first.headers["cache-control"] == "no-cache"
+    if path != "/":
+        again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+        assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"

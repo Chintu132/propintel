@@ -19,6 +19,16 @@ from app.schemas import Decision, NewProposal, Question, Ticket
 
 ASSETS = Path(__file__).parent
 SESSION_COOKIE = "propintel_session"
+# Browsers may keep the page files but must ask if they changed. Without this, a returning visitor can get old and new
+# scripts mixed after a release, and the page breaks.
+CHECK_FIRST = {"Cache-Control": "no-cache"}
+
+
+class PageFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(CHECK_FIRST)
+        return response
 
 
 def _list(text):
@@ -39,7 +49,7 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
     config = Settings.from_env() if settings is None else settings
     analytics = Analytics(config.reader_dsn)
     asking = AskService(config, analytics) if ask_service is None else ask_service
-    app.mount("/static", StaticFiles(directory=ASSETS / "static", check_dir=False), name="static")
+    app.mount("/static", PageFiles(directory=ASSETS / "static", check_dir=False), name="static")
 
     def answer(function, **arguments):
         try:
@@ -68,7 +78,7 @@ def create_app(settings: Settings | None = None, ask_service: AskService | None 
 
     @app.get("/", include_in_schema=False)
     def home():
-        return FileResponse(ASSETS / "static" / "index.html")
+        return FileResponse(ASSETS / "static" / "index.html", headers=CHECK_FIRST)
 
     @app.get("/health")
     def health() -> JSONResponse:

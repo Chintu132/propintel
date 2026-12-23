@@ -12,10 +12,9 @@ modules as the local pipeline. What differs from the local run:
 """
 import json
 
-from pyspark import cloudpickle, pipelines as dp
+from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
-import lakehouse
 from lakehouse import gold, silver
 from lakehouse.normalize import COMMON, TYPES, load_mappings, normalize
 from lakehouse.parse import parse_file
@@ -23,7 +22,6 @@ from lakehouse.privacy import Keys
 
 RECORD = ("record_no int, entity string, op string, payload map<string,string>, "
           "contacts array<struct<token:string,kind:string,ciphertext:string>>")
-cloudpickle.register_pickle_by_value(lakehouse)  # sends our parsing code to the workers along with the functions that use it
 MAPPINGS = load_mappings()
 FUNCTIONS = spark.conf.get("propintel.functions")  # noqa: F821  (spark and dbutils are provided by the pipeline)
 CONTACT_COLUMNS = {name for columns in COMMON.values() for name in columns if name.endswith("_token")}

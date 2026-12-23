@@ -7,7 +7,7 @@ modules as the local pipeline. What differs from the local run:
   The result is the same, because both keep the highest sequence number per key.
 * Auto Loader remembers file names, not content. A copy of a file under another name is loaded, and its
   records are then marked as duplicates; locally the whole file is skipped. Gold is the same.
-* Masks apply to whoever runs the pipeline. The run-as identity must be in the propintel_privacy group, or every
+* Masks apply to whoever runs the pipeline. The run-as identity must have the privacy role in access_roles, or every
   token reads as '***' and gold_leasing_month links every prospect to a lease.
 """
 import json

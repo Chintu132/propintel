@@ -12,9 +12,10 @@ modules as the local pipeline. What differs from the local run:
 """
 import json
 
-from pyspark import pipelines as dp
+from pyspark import cloudpickle, pipelines as dp
 from pyspark.sql import functions as F
 
+import lakehouse
 from lakehouse import gold, silver
 from lakehouse.normalize import COMMON, TYPES, load_mappings, normalize
 from lakehouse.parse import parse_file
@@ -22,6 +23,7 @@ from lakehouse.privacy import Keys
 
 RECORD = ("record_no int, entity string, op string, payload map<string,string>, "
           "contacts array<struct<token:string,kind:string,ciphertext:string>>")
+cloudpickle.register_pickle_by_value(lakehouse)  # sends our parsing code to the workers along with the functions that use it
 MAPPINGS = load_mappings()
 FUNCTIONS = spark.conf.get("propintel.functions")  # noqa: F821  (spark and dbutils are provided by the pipeline)
 CONTACT_COLUMNS = {name for columns in COMMON.values() for name in columns if name.endswith("_token")}
@@ -145,17 +147,29 @@ def silver_schema_drift():
     return silver.drift(spark.read.table("bronze_records"), MAPPINGS)  # noqa: F821
 
 
+# In a pipeline, spark.sql can't be given DataFrames, so the live rows get names that the Gold SQL can use.
+def live_view(entity):
+    @dp.temporary_view(name=f"live_{entity}", comment="Silver rows whose parents all exist.")
+    def live():
+        return split()[0][entity]
+
+
+for _entity in COMMON:
+    live_view(_entity)
+LIVE = {entity: f"live_{entity}" for entity in COMMON}
+
+
 # region_id is on the table, so regional managers can query it directly and see only their rows.
 @dp.materialized_view(name="gold_property_month", row_filter=f"ROW FILTER {FUNCTIONS}.region_filter ON (region_id)")
 def gold_property_month():
-    return gold.build(spark, split()[0])["property_month"]  # noqa: F821
+    return spark.sql(gold.property_month_sql().format_map(LIVE))  # noqa: F821
 
 
 @dp.materialized_view(name="gold_dim_property", row_filter=f"ROW FILTER {FUNCTIONS}.region_filter ON (region_id)")
 def gold_dim_property():
-    return gold.build(spark, split()[0])["dim_property"]  # noqa: F821
+    return gold.dim_property(spark.read.table("live_property"))  # noqa: F821
 
 
 @dp.materialized_view(name="gold_leasing_month", row_filter=f"ROW FILTER {FUNCTIONS}.region_filter ON (region_id)")
 def gold_leasing_month():
-    return gold.build(spark, split()[0])["leasing_month"]  # noqa: F821
+    return spark.sql(gold.LEASING.format_map(LIVE))  # noqa: F821

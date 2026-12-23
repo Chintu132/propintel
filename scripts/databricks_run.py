@@ -7,6 +7,7 @@ It needs the Databricks CLI, and uses the generated demo data only. The first ru
 It can be run again at any time. --compare checks the saved Gold table against PostgreSQL, value by value.
 """
 import argparse
+import configparser
 from datetime import date
 import json
 import os
@@ -83,7 +84,17 @@ class Run:
         return [dict(zip(names, row)) for row in rows]
 
 
+def saved_host():
+    """The workspace that the saved profile points at, or None when there is no profile yet."""
+    config = configparser.ConfigParser(default_section="no default", interpolation=None)
+    config.read(os.getenv("DATABRICKS_CONFIG_FILE") or Path.home() / ".databrickscfg", encoding="utf-8")
+    return config.get(PROFILE, "host", fallback=None)
+
+
 def sign_in(run, host):
+    plain = lambda url: url.lower().split("://")[-1].split("/")[0]
+    if saved_host() and plain(saved_host()) != plain(host):
+        raise Failed(f"The saved profile '{PROFILE}' is for {saved_host()}, not {host}. Nothing was changed.")
     if run.cli("current-user", "me", check=False, quiet=True).returncode:
         run.say("Opening your browser to sign in to Databricks ...")
         # Not captured: this one talks to the person.
@@ -163,16 +174,31 @@ def access(run):
     see = f"SELECT region_id, count(*) AS n FROM {SPACE}.gold_property_month GROUP BY 1 ORDER BY 1"
     tokens = f"SELECT count(*) AS n, count_if(email_token = '***') AS masked FROM {SPACE}.silver_lead WHERE email_token IS NOT NULL"
     roles, me = f"{SPACE}.access_roles", "user_name = session_user()"
+    mine = [r["role"] for r in run.sql(f"SELECT role FROM {roles} WHERE {me}")]
+
+    def become(names):
+        run.sql(f"DELETE FROM {roles} WHERE {me}")
+        if names:
+            listed = ", ".join("'" + name.replace("'", "''") + "'" for name in names)
+            run.sql(f"INSERT INTO {roles} SELECT session_user(), explode(array({listed}))")
+
     out = {"admin_rows": run.sql(see), "privacy_tokens": run.sql(tokens)}
-    region = out["admin_rows"][0]["region_id"]
+    region = out["admin_rows"][0]
     try:
-        run.sql(f"DELETE FROM {roles} WHERE {me} AND role IN ('admin', 'privacy')")
+        become([])
         out["no_role_rows"], out["no_role_tokens"] = run.sql(see), run.sql(tokens)
-        run.sql(f"INSERT INTO {roles} SELECT session_user(), 'region:{region}'")
+        become([f"region:{region['region_id']}"])
         out["region_rows"] = run.sql(see)
     finally:
-        run.sql(f"DELETE FROM {roles} WHERE {me}")
-        run.sql(f"INSERT INTO {roles} SELECT session_user(), explode(array('admin', 'privacy'))")
+        become(mine)
+    hidden = out["no_role_tokens"][0]
+    wrong = [text for text, bad in (
+        ("someone with no role sees Gold rows", out["no_role_rows"]),
+        ("a regional role does not see exactly its own region", out["region_rows"] != [region] or len(out["admin_rows"]) < 2),
+        ("contact tokens are not masked", hidden["masked"] != hidden["n"] or hidden["n"] == "0"),
+        ("the privacy role can't read tokens", out["privacy_tokens"][0]["masked"] != "0")) if bad]
+    if wrong:
+        raise Failed("The access rules do not work: " + "; ".join(wrong))
     return out
 
 
